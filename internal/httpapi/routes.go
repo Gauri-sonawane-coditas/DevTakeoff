@@ -46,12 +46,12 @@ func ids(r *http.Request, names ...string) ([]int64, error) {
 }
 
 func (a *api) routes(mux *http.ServeMux) {
-	s := a.svc
+	s := a.svcFor
 	h := func(pattern string, fn handlerFunc) { mux.HandleFunc(pattern, a.handle(fn)) }
 
-	h("GET /api/info", func(r *http.Request) (int, any, error) { return ok(s.InfoFor(requestBaseURL(r)), nil) })
+	h("GET /api/info", func(r *http.Request) (int, any, error) { return ok(s(r).InfoFor(requestBaseURL(r)), nil) })
 	h("GET /api/fs/browse", func(r *http.Request) (int, any, error) {
-		return ok(s.Browse(r.Context(), r.URL.Query().Get("path")))
+		return ok(s(r).Browse(r.Context(), r.URL.Query().Get("path")))
 	})
 	// Opens the OS folder chooser on the machine running DevTakeoff, so it is
 	// only offered to same-machine clients (the dialog appears on that desktop).
@@ -65,38 +65,38 @@ func (a *api) routes(mux *http.ServeMux) {
 			Path string `json:"path"`
 		}
 		_ = decode(r, &in) // the start path is optional
-		return ok(s.PickFolder(r.Context(), in.Path))
+		return ok(s(r).PickFolder(r.Context(), in.Path))
 	})
 
 	// Projects.
-	h("GET /api/projects", func(r *http.Request) (int, any, error) { return ok(s.ListProjects(r.Context())) })
+	h("GET /api/projects", func(r *http.Request) (int, any, error) { return ok(s(r).ListProjects(r.Context())) })
 	h("POST /api/projects", func(r *http.Request) (int, any, error) {
 		var in service.ImportInput
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return created(s.ImportProject(r.Context(), in))
+		return created(s(r).ImportProject(r.Context(), in))
 	})
 	h("GET /api/projects/{id}", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ProjectDetail(r.Context(), id))
+		return ok(s(r).ProjectDetail(r.Context(), id))
 	})
 	h("DELETE /api/projects/{id}", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err
 		}
-		return noContent(s.DeleteProject(r.Context(), id))
+		return noContent(s(r).DeleteProject(r.Context(), id))
 	})
 	h("POST /api/projects/{id}/analyze", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.Analyze(r.Context(), id))
+		return ok(s(r).Analyze(r.Context(), id))
 	})
 
 	// Variables.
@@ -105,14 +105,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ListVariables(r.Context(), id, r.URL.Query().Get("status"), r.URL.Query().Get("q")))
+		return ok(s(r).ListVariables(r.Context(), id, r.URL.Query().Get("status"), r.URL.Query().Get("q")))
 	})
 	h("GET /api/projects/{id}/variables/matrix", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.Matrix(r.Context(), id))
+		return ok(s(r).Matrix(r.Context(), id))
 	})
 	h("PATCH /api/projects/{id}/variables/{name}", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -123,7 +123,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.PatchVariable(r.Context(), id, r.PathValue("name"), in))
+		return ok(s(r).PatchVariable(r.Context(), id, r.PathValue("name"), in))
 	})
 
 	// Environments (profiles).
@@ -132,7 +132,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ListProfiles(r.Context(), id))
+		return ok(s(r).ListProfiles(r.Context(), id))
 	})
 	h("POST /api/projects/{id}/profiles", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -143,7 +143,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return created(s.CreateProfile(r.Context(), id, in))
+		return created(s(r).CreateProfile(r.Context(), id, in))
 	})
 	h("GET /api/projects/{id}/profiles/diff", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -161,14 +161,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if left == nil || right == nil {
 			return 0, nil, domain.Invalid("left and right environment ids are required", "")
 		}
-		return ok(s.DiffProfiles(r.Context(), id, *left, *right))
+		return ok(s(r).DiffProfiles(r.Context(), id, *left, *right))
 	})
 	h("GET /api/projects/{id}/profiles/suggestions", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.Suggestions(r.Context(), id))
+		return ok(s(r).Suggestions(r.Context(), id))
 	})
 	h("PUT /api/projects/{id}/profiles/{pid}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
@@ -179,28 +179,28 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.UpdateProfile(r.Context(), x[0], x[1], in))
+		return ok(s(r).UpdateProfile(r.Context(), x[0], x[1], in))
 	})
 	h("DELETE /api/projects/{id}/profiles/{pid}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return noContent(s.DeleteProfile(r.Context(), x[0], x[1]))
+		return noContent(s(r).DeleteProfile(r.Context(), x[0], x[1]))
 	})
 	h("POST /api/projects/{id}/profiles/{pid}/activate", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ActivateProfile(r.Context(), x[0], x[1]))
+		return ok(s(r).ActivateProfile(r.Context(), x[0], x[1]))
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/variables", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ListProfileVars(r.Context(), x[0], x[1]))
+		return ok(s(r).ListProfileVars(r.Context(), x[0], x[1]))
 	})
 	h("PUT /api/projects/{id}/profiles/{pid}/variables/{name}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
@@ -211,21 +211,21 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.PutProfileVar(r.Context(), x[0], x[1], r.PathValue("name"), in))
+		return ok(s(r).PutProfileVar(r.Context(), x[0], x[1], r.PathValue("name"), in))
 	})
 	h("DELETE /api/projects/{id}/profiles/{pid}/variables/{name}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return noContent(s.DeleteProfileVar(r.Context(), x[0], x[1], r.PathValue("name")))
+		return noContent(s(r).DeleteProfileVar(r.Context(), x[0], x[1], r.PathValue("name")))
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/variables/{name}/reveal", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		v, err := s.RevealProfileVar(r.Context(), x[0], x[1], r.PathValue("name"))
+		v, err := s(r).RevealProfileVar(r.Context(), x[0], x[1], r.PathValue("name"))
 		return ok(map[string]string{"value": v}, err)
 	})
 	h("POST /api/projects/{id}/profiles/{pid}/import", func(r *http.Request) (int, any, error) {
@@ -237,7 +237,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ImportVariables(r.Context(), x[0], x[1], in))
+		return ok(s(r).ImportVariables(r.Context(), x[0], x[1], in))
 	})
 	h("POST /api/projects/{id}/profiles/{pid}/export", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
@@ -248,7 +248,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		p, err := s.ExportProfile(r.Context(), x[0], x[1], in)
+		p, err := s(r).ExportProfile(r.Context(), x[0], x[1], in)
 		return ok(map[string]string{"path": p}, err)
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/resolved", func(r *http.Request) (int, any, error) {
@@ -256,14 +256,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ResolvedVariables(r.Context(), x[0], x[1], r.URL.Query().Get("q")))
+		return ok(s(r).ResolvedVariables(r.Context(), x[0], x[1], r.URL.Query().Get("q")))
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/resolved/{name}/reveal", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		v, err := s.RevealResolved(r.Context(), x[0], x[1], r.PathValue("name"))
+		v, err := s(r).RevealResolved(r.Context(), x[0], x[1], r.PathValue("name"))
 		return ok(map[string]string{"value": v}, err)
 	})
 	h("PUT /api/projects/{id}/profiles/{pid}/linked-files", func(r *http.Request) (int, any, error) {
@@ -277,28 +277,28 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.SetLinkedFiles(r.Context(), x[0], x[1], in.Files))
+		return ok(s(r).SetLinkedFiles(r.Context(), x[0], x[1], in.Files))
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/linked-files/candidates", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.LinkCandidates(r.Context(), x[0], x[1]))
+		return ok(s(r).LinkCandidates(r.Context(), x[0], x[1]))
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/effective-config", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.EffectiveConfig(r.Context(), x[0], x[1]))
+		return ok(s(r).EffectiveConfig(r.Context(), x[0], x[1]))
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/services/{sid}/override", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid", "sid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.GetServiceOverride(r.Context(), x[0], x[1], x[2]))
+		return ok(s(r).GetServiceOverride(r.Context(), x[0], x[1], x[2]))
 	})
 	h("PUT /api/projects/{id}/profiles/{pid}/services/{sid}/override", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid", "sid")
@@ -309,21 +309,21 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.PutServiceOverride(r.Context(), x[0], x[1], x[2], in))
+		return ok(s(r).PutServiceOverride(r.Context(), x[0], x[1], x[2], in))
 	})
 	h("DELETE /api/projects/{id}/profiles/{pid}/services/{sid}/override", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid", "sid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return noContent(s.DeleteServiceOverride(r.Context(), x[0], x[1], x[2]))
+		return noContent(s(r).DeleteServiceOverride(r.Context(), x[0], x[1], x[2]))
 	})
 	h("GET /api/projects/{id}/profiles/{pid}/dependencies/{did}/override", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid", "did")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.GetDependencyOverride(r.Context(), x[0], x[1], x[2]))
+		return ok(s(r).GetDependencyOverride(r.Context(), x[0], x[1], x[2]))
 	})
 	h("PUT /api/projects/{id}/profiles/{pid}/dependencies/{did}/override", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid", "did")
@@ -334,14 +334,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.PutDependencyOverride(r.Context(), x[0], x[1], x[2], in))
+		return ok(s(r).PutDependencyOverride(r.Context(), x[0], x[1], x[2], in))
 	})
 	h("DELETE /api/projects/{id}/profiles/{pid}/dependencies/{did}/override", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "pid", "did")
 		if err != nil {
 			return 0, nil, err
 		}
-		return noContent(s.DeleteDependencyOverride(r.Context(), x[0], x[1], x[2]))
+		return noContent(s(r).DeleteDependencyOverride(r.Context(), x[0], x[1], x[2]))
 	})
 
 	// Validation.
@@ -354,7 +354,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.Validate(r.Context(), id, pid))
+		return ok(s(r).Validate(r.Context(), id, pid))
 	})
 
 	// Services.
@@ -367,7 +367,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ListServices(r.Context(), id, pid))
+		return ok(s(r).ListServices(r.Context(), id, pid))
 	})
 	h("POST /api/projects/{id}/services", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -378,7 +378,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return created(s.CreateService(r.Context(), id, in))
+		return created(s(r).CreateService(r.Context(), id, in))
 	})
 	h("GET /api/projects/{id}/services/plan", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -393,7 +393,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.Plan(r.Context(), id, sel, pid))
+		return ok(s(r).Plan(r.Context(), id, sel, pid))
 	})
 	h("POST /api/projects/{id}/services/start-all", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -404,14 +404,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.StartAll(r.Context(), id, in))
+		return ok(s(r).StartAll(r.Context(), id, in))
 	})
 	h("POST /api/projects/{id}/services/stop-all", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.StopAll(r.Context(), id))
+		return ok(s(r).StopAll(r.Context(), id))
 	})
 	h("PUT /api/projects/{id}/services/{sid}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "sid")
@@ -422,14 +422,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.UpdateService(r.Context(), x[0], x[1], in))
+		return ok(s(r).UpdateService(r.Context(), x[0], x[1], in))
 	})
 	h("DELETE /api/projects/{id}/services/{sid}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "sid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return noContent(s.DeleteService(r.Context(), x[0], x[1]))
+		return noContent(s(r).DeleteService(r.Context(), x[0], x[1]))
 	})
 	h("POST /api/projects/{id}/services/{sid}/approve", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "sid")
@@ -444,7 +444,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ApproveService(r.Context(), x[0], x[1], in.Approved, in.ProfileID, in.ExpectedHash))
+		return ok(s(r).ApproveService(r.Context(), x[0], x[1], in.Approved, in.ProfileID, in.ExpectedHash))
 	})
 	h("POST /api/projects/{id}/services/{sid}/start", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "sid")
@@ -455,14 +455,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.StartService(r.Context(), x[0], x[1], in))
+		return ok(s(r).StartService(r.Context(), x[0], x[1], in))
 	})
 	h("POST /api/projects/{id}/services/{sid}/stop", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "sid")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.StopService(r.Context(), x[0], x[1]))
+		return ok(s(r).StopService(r.Context(), x[0], x[1]))
 	})
 	h("POST /api/projects/{id}/services/{sid}/restart", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "sid")
@@ -473,7 +473,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.RestartService(r.Context(), x[0], x[1], in))
+		return ok(s(r).RestartService(r.Context(), x[0], x[1], in))
 	})
 
 	// Dependencies.
@@ -482,7 +482,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ListDependencies(r.Context(), id))
+		return ok(s(r).ListDependencies(r.Context(), id))
 	})
 	h("POST /api/projects/{id}/dependencies", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -493,7 +493,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return created(s.CreateDependency(r.Context(), id, in))
+		return created(s(r).CreateDependency(r.Context(), id, in))
 	})
 	h("PUT /api/projects/{id}/dependencies/{did}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "did")
@@ -504,21 +504,21 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.UpdateDependency(r.Context(), x[0], x[1], in))
+		return ok(s(r).UpdateDependency(r.Context(), x[0], x[1], in))
 	})
 	h("DELETE /api/projects/{id}/dependencies/{did}", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "did")
 		if err != nil {
 			return 0, nil, err
 		}
-		return noContent(s.DeleteDependency(r.Context(), x[0], x[1]))
+		return noContent(s(r).DeleteDependency(r.Context(), x[0], x[1]))
 	})
 	h("POST /api/projects/{id}/dependencies/{did}/check", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "did")
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.CheckDependency(r.Context(), x[0], x[1]))
+		return ok(s(r).CheckDependency(r.Context(), x[0], x[1]))
 	})
 	h("POST /api/projects/{id}/dependencies/{did}/approve", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "did")
@@ -533,7 +533,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.ApproveDependency(r.Context(), x[0], x[1], in.Approved, in.ProfileID, in.ExpectedHash))
+		return ok(s(r).ApproveDependency(r.Context(), x[0], x[1], in.Approved, in.ProfileID, in.ExpectedHash))
 	})
 	h("POST /api/projects/{id}/dependencies/{did}/start", func(r *http.Request) (int, any, error) {
 		x, err := ids(r, "id", "did")
@@ -544,7 +544,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.StartDependency(r.Context(), x[0], x[1], in))
+		return ok(s(r).StartDependency(r.Context(), x[0], x[1], in))
 	})
 
 	// Logs.
@@ -553,7 +553,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		if _, err := s.GetProject(r.Context(), id); err != nil {
+		if _, err := s(r).GetProject(r.Context(), id); err != nil {
 			return 0, nil, err
 		}
 		q := r.URL.Query()
@@ -564,14 +564,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if v := q.Get("since"); v != "" {
 			lq.Since, _ = strconv.ParseInt(v, 10, 64)
 		}
-		return ok(s.Logs(id, lq), nil)
+		return ok(s(r).Logs(id, lq), nil)
 	})
 	h("DELETE /api/projects/{id}/logs", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err
 		}
-		s.ClearLogs(id, stringList(r, "service"))
+		s(r).ClearLogs(id, stringList(r, "service"))
 		return noContent(nil)
 	})
 	mux.HandleFunc("GET /api/projects/{id}/logs/stream", a.logStream)
@@ -583,7 +583,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return ok(s.GetSettings(r.Context(), id))
+		return ok(s(r).GetSettings(r.Context(), id))
 	})
 	h("PUT /api/projects/{id}/settings", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
@@ -594,14 +594,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		return ok(s.PutSettings(r.Context(), id, in))
+		return ok(s(r).PutSettings(r.Context(), id, in))
 	})
 }
 
 func (a *api) logStream(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, "id")
 	if err == nil {
-		_, err = a.svc.GetProject(r.Context(), id)
+		_, err = a.svcFor(r).GetProject(r.Context(), id)
 	}
 	if err != nil {
 		a.fail(w, r, err)
@@ -619,9 +619,9 @@ func (a *api) logStream(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := a.streamContext(r)
 	defer cancel()
-	lines, cancelLogs := a.svc.SubscribeLogs(id, services)
+	lines, cancelLogs := a.svcFor(r).SubscribeLogs(id, services)
 	defer cancelLogs()
-	events, cancelEvents := a.svc.SubscribeEvents(id)
+	events, cancelEvents := a.svcFor(r).SubscribeEvents(id)
 	defer cancelEvents()
 	stream, okFlush := newSSE(w)
 	if !okFlush {
@@ -661,7 +661,7 @@ func (a *api) logStream(w http.ResponseWriter, r *http.Request) {
 func (a *api) eventStream(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, "id")
 	if err == nil {
-		_, err = a.svc.GetProject(r.Context(), id)
+		_, err = a.svcFor(r).GetProject(r.Context(), id)
 	}
 	if err != nil {
 		a.fail(w, r, err)
@@ -674,7 +674,7 @@ func (a *api) eventStream(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	ctx, cancel := a.streamContext(r)
 	defer cancel()
-	events, cancelEvents := a.svc.SubscribeEvents(id)
+	events, cancelEvents := a.svcFor(r).SubscribeEvents(id)
 	defer cancelEvents()
 	stream, okFlush := newSSE(w)
 	if !okFlush {

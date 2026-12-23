@@ -11,6 +11,10 @@ import (
 const (
 	HostedMaxStreams      = 50
 	HostedMaxStreamsPerIP = 5
+
+	// Team mode counts streams per signed-in person (an office shares one IP).
+	TeamMaxStreams        = 500
+	TeamMaxStreamsPerUser = 6
 )
 
 // streamLimiter counts open SSE streams in total and per client IP.
@@ -53,7 +57,11 @@ func (a *api) acquireStream(w http.ResponseWriter, r *http.Request) (func(), boo
 	if a.streams == nil {
 		return func() {}, true
 	}
-	release, ok := a.streams.acquire(clientIP(r))
+	key := clientIP(r)
+	if u, signedIn := userFrom(r); signedIn {
+		key = "user:" + u.ID
+	}
+	release, ok := a.streams.acquire(key)
 	if !ok {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]errorBody{"error": {
 			Code: "TOO_MANY_STREAMS", Message: "too many live connections to the demo right now",

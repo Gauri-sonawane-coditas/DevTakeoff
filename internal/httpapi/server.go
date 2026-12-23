@@ -14,13 +14,16 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/devtakeoff/devtakeoff/internal/auth"
 	"github.com/devtakeoff/devtakeoff/internal/domain"
 	"github.com/devtakeoff/devtakeoff/internal/service"
+	"github.com/devtakeoff/devtakeoff/internal/workspace"
 )
 
 // Header names and limits.
@@ -32,13 +35,24 @@ const (
 // HeartbeatInterval is how often SSE streams send a comment line.
 var HeartbeatInterval = 15 * time.Second
 
+// Workspaces hands out the private service of a workspace (team mode).
+type Workspaces interface {
+	Acquire(ctx context.Context, key string) (*service.Service, func(), error)
+}
+
 // Deps configures the handler.
 type Deps struct {
+	// Service serves local and hosted mode. In team mode it is the public
+	// workspace's service: it answers only routes that need no login.
 	Service      *service.Service
 	Logger       *slog.Logger
 	AllowedHosts []string // "*" disables the Host check
 	// AuthToken protects /api/* (Authorization: Bearer). Empty disables auth.
 	AuthToken string
+	// Team mode: Google login plus one private workspace per signed-in person.
+	// Both must be set together; AuthToken must be empty.
+	Login      *auth.Authenticator
+	Workspaces Workspaces
 	// Static is the built dashboard (contents of web/dist). May be nil.
 	Static fs.FS
 	// Done is closed when the server shuts down so SSE streams end.
@@ -58,6 +72,30 @@ type api struct {
 	tickets *ticketStore
 	// downloads rate-limits /download/* per IP in hosted mode (nil locally).
 	downloads *rateLimiter
+	// team mode
+	login *auth.Authenticator
+	ws    Workspaces
+}
+
+type ctxKey int
+
+const (
+	svcKey ctxKey = iota
+	userKey
+)
+
+// svcFor is the service that answers this request: the signed-in person's own
+// workspace in team mode, otherwise the single shared service.
+func (a *api) svcFor(r *http.Request) *service.Service {
+	if s, ok := r.Context().Value(svcKey).(*service.Service); ok {
+		return s
+	}
+	return a.svc
+}
+
+func userFrom(r *http.Request) (auth.User, bool) {
+	u, ok := r.Context().Value(userKey).(auth.User)
+	return u, ok
 }
 
 // New returns the root handler.
@@ -65,7 +103,10 @@ func New(d Deps) http.Handler {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	a := &api{svc: d.Service, log: d.Logger, hosts: map[string]bool{}, token: d.AuthToken, done: d.Done}
+	a := &api{svc: d.Service, log: d.Logger, hosts: map[string]bool{}, token: d.AuthToken, done: d.Done, login: d.Login, ws: d.Workspaces}
+	if a.login != nil && (a.ws == nil || d.AuthToken != "") {
+		panic("httpapi: team mode needs Workspaces and no local auth token")
+	}
 	for _, h := range d.AllowedHosts {
 		h = strings.ToLower(strings.Trim(strings.TrimSpace(h), "[]"))
 		if h == "*" {
@@ -78,7 +119,11 @@ func New(d Deps) http.Handler {
 	}
 	a.tickets = newTicketStore(TicketTTL, maxTickets)
 	if d.Service != nil && d.Service.Hosted() {
-		a.streams = newStreamLimiter(HostedMaxStreams, HostedMaxStreamsPerIP)
+		if a.login != nil {
+			a.streams = newStreamLimiter(TeamMaxStreams, TeamMaxStreamsPerUser)
+		} else {
+			a.streams = newStreamLimiter(HostedMaxStreams, HostedMaxStreamsPerIP)
+		}
 		a.downloads = newRateLimiter(HostedDownloadsPerWindow, HostedDownloadWindow)
 	}
 	mux := http.NewServeMux()
@@ -88,10 +133,14 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/sse-ticket", a.sseTicket)
 	a.routes(mux)
 	a.installRoutes(mux)
+	a.authRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, domain.NewError(domain.ErrNotFound, "NOT_FOUND", "no such API endpoint", ""))
 	})
 	mux.Handle("/", a.static(d.Static))
+	if a.login != nil {
+		return a.recoverer(a.logger(a.hostCheck(a.csrf(a.teamAuth(mux)))))
+	}
 	return a.recoverer(a.logger(a.hostCheck(a.auth(a.csrf(mux)))))
 }
 
@@ -213,14 +262,83 @@ func (a *api) csrf(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-			if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get(CSRFHeader) != "1" {
-				writeError(w, domain.NewError(domain.ErrForbidden, "CSRF_HEADER_MISSING", "missing "+CSRFHeader+" header",
-					"API clients must send '"+CSRFHeader+": 1' on mutating requests."))
-				return
+			if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == auth.LogoutPath {
+				if r.Header.Get(CSRFHeader) != "1" {
+					writeError(w, domain.NewError(domain.ErrForbidden, "CSRF_HEADER_MISSING", "missing "+CSRFHeader+" header",
+						"API clients must send '"+CSRFHeader+": 1' on mutating requests."))
+					return
+				}
+				// Cookie sessions (team mode): a browser also states where the request came from.
+				if o := r.Header.Get("Origin"); a.login != nil && o != "" && !sameHost(o, r.Host) {
+					writeError(w, domain.NewError(domain.ErrForbidden, "CROSS_ORIGIN", "cross-origin requests are not allowed", ""))
+					return
+				}
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameHost reports whether an Origin header names the same host as Host.
+func sameHost(origin, host string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && strings.EqualFold(u.Host, host)
+}
+
+// ---- team mode: login + per-person workspaces ------------------------------
+
+// teamAuth lets non-API paths (the dashboard, /auth/*, downloads) and
+// /api/info through, and for every other /api route requires a session and
+// attaches the signed-in person's own workspace to the request.
+func (a *api) teamAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if !strings.HasPrefix(p, "/api/") || p == "/api/info" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		user, ok := a.login.User(r)
+		if !ok {
+			writeError(w, domain.NewError(domain.ErrUnauthenticated, "UNAUTHENTICATED", "authentication required",
+				"Sign in with your Coditas Google account."))
+			return
+		}
+		svc, release, err := a.ws.Acquire(r.Context(), workspace.Key(user.ID))
+		if err != nil {
+			if errors.Is(err, workspace.ErrBusy) {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]errorBody{"error": {Code: "SERVER_BUSY",
+					Message: "the server is busy right now", Hint: "Try again in a minute."}})
+				return
+			}
+			a.log.Error("open workspace", "user", auth.ShortID(user.ID), "err", err)
+			writeError(w, errors.New("workspace unavailable"))
+			return
+		}
+		defer release()
+		ctx := context.WithValue(context.WithValue(r.Context(), svcKey, svc), userKey, user)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// authRoutes registers the sign-in routes (team mode only).
+func (a *api) authRoutes(mux *http.ServeMux) {
+	if a.login == nil {
+		return
+	}
+	mux.HandleFunc("GET "+auth.LoginPath, a.login.Login)
+	mux.HandleFunc("GET "+auth.CallbackPath, a.login.Callback)
+	mux.HandleFunc("POST "+auth.LogoutPath, a.login.Logout)
+	a.handleMe(mux)
+}
+
+func (a *api) handleMe(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/me", a.handle(func(r *http.Request) (int, any, error) {
+		u, ok := userFrom(r)
+		if !ok {
+			return 0, nil, domain.NewError(domain.ErrUnauthenticated, "UNAUTHENTICATED", "authentication required", "Sign in with your Coditas Google account.")
+		}
+		return http.StatusOK, domain.UserInfo{Email: u.Email, Name: u.Name, Picture: u.Picture}, nil
+	}))
 }
 
 // ---- JSON helpers ----------------------------------------------------------

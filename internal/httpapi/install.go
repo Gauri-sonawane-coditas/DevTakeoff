@@ -38,7 +38,7 @@ func (a *api) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("file")
-	f, st, err := a.svc.OpenDownload(name)
+	f, st, err := a.svcFor(r).OpenDownload(name)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -55,7 +55,7 @@ func (a *api) download(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) installScript(kind, contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		script, err := a.svc.InstallScript(kind, requestBaseURL(r))
+		script, err := a.svcFor(r).InstallScript(kind, requestBaseURL(r))
 		if err != nil {
 			a.fail(w, r, err)
 			return

@@ -56,6 +56,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if cfg.Team() {
+		return runTeam(ctx, cfg, log)
+	}
+
 	// Owner-only files while creating the key, token and SQLite files
 	// (including -wal/-shm). Restored before any project process starts, so
 	// managed services keep the user's own umask; the 0700 data dir protects
@@ -130,6 +134,15 @@ func run() error {
 	handler := httpapi.New(httpapi.Deps{
 		Service: svc, Logger: log, AllowedHosts: cfg.AllowedHosts, AuthToken: token, Static: dist, Done: done,
 	})
+	return serve(ctx, cfg, log, handler, done, token, func(shutdownCtx context.Context) {
+		svc.Close()
+		mgr.Shutdown(shutdownCtx)
+	})
+}
+
+// serve listens, runs handler until ctx ends or the server fails, then shuts
+// down: done is closed first so SSE streams end, then cleanup stops the rest.
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger, handler http.Handler, done chan struct{}, token string, cleanup func(context.Context)) error {
 	srv := &http.Server{
 		Addr: cfg.Addr(), Handler: handler,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second,
@@ -164,8 +177,7 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout+10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-	svc.Close()
-	mgr.Shutdown(shutdownCtx)
+	cleanup(shutdownCtx)
 	log.Info("bye")
 	return nil
 }
