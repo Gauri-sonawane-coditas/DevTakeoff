@@ -47,12 +47,20 @@ export const fixtures: [RegExp, unknown][] = [
 ];
 
 
+/** A fixture value with an explicit HTTP status (default is 200 with the value as JSON body). */
+export const respond = (status: number, body?: unknown) => ({ __http: true as const, status, body });
+const isHttp = (v: unknown): v is ReturnType<typeof respond> => typeof v === 'object' && v !== null && (v as { __http?: boolean }).__http === true;
+
 /** Install fetch + EventSource fakes. Earlier entries in `extra` win over the defaults. */
 export function installFakes(extra: [RegExp, unknown][] = []) {
   const all = [...extra, ...fixtures];
   const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
     const path = url.split('?')[0];
     const hit = all.find(([re]) => re.test(path) || re.test(url));
+    if (hit && isHttp(hit[1])) {
+      const { status, body } = hit[1];
+      return new Response(status === 204 || body === undefined ? null : JSON.stringify(body), { status });
+    }
     return new Response(JSON.stringify(hit ? hit[1] : {}), { status: hit ? 200 : 404 });
   });
   vi.stubGlobal('fetch', fetchMock);
