@@ -17,3 +17,6 @@ web/dist/*
 # Real env files (examples and per-environment non-secret samples are committed)
 .env
 !.env.example
+
+# Stray `go build ./cmd/devtakeoff` output (use `make build` -> bin/)
+/devtakeoff
