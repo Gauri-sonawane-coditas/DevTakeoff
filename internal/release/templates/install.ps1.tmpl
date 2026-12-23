@@ -1,0 +1,87 @@
+# DevTakeoff installer for Windows (x64).
+#
+#   irm {{.BaseURL}}/install.ps1 | iex
+#
+# Downloads devtakeoff.exe, checks it against {{.SumsFile}} with Get-FileHash
+# and installs it to $env:LOCALAPPDATA\DevTakeoff. Needs no administrator
+# rights. Run it again to update.
+
+function Install-DevTakeoff {
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+
+  $BaseUrl = '{{.BaseURL}}'
+  if (-not ($BaseUrl -like 'https://*' -or $BaseUrl -match '^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)') -or $BaseUrl.Contains('@')) {
+    throw "Refusing to download over plain HTTP from $BaseUrl. Use an https:// address."
+  }
+  if (-not [Environment]::Is64BitOperatingSystem) {
+    throw 'DevTakeoff needs 64-bit Windows.'
+  }
+  if (-not $env:LOCALAPPDATA) {
+    throw 'LOCALAPPDATA is not set.'
+  }
+
+  $File = 'devtakeoff_windows_amd64.exe'
+  $BinaryUrl = "$BaseUrl/download/$File"
+  $SumsUrl = "$BaseUrl/download/{{.SumsFile}}"
+  $InstallDir = Join-Path $env:LOCALAPPDATA 'DevTakeoff'
+  $Target = Join-Path $InstallDir 'devtakeoff.exe'
+
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $TmpDir = Join-Path ([IO.Path]::GetTempPath()) ('devtakeoff-' + [Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $TmpDir | Out-Null
+  try {
+    Write-Host "Downloading DevTakeoff for windows/amd64 from $BaseUrl"
+    $Download = Join-Path $TmpDir $File
+    $Sums = Join-Path $TmpDir '{{.SumsFile}}'
+    Invoke-WebRequest -UseBasicParsing -Uri $BinaryUrl -OutFile $Download
+    Invoke-WebRequest -UseBasicParsing -Uri $SumsUrl -OutFile $Sums
+
+    $Expected = $null
+    foreach ($Line in Get-Content -Path $Sums) {
+      $Parts = $Line.Trim() -split '\s+', 2
+      if ($Parts.Count -eq 2 -and $Parts[1].TrimStart('*') -eq $File) {
+        $Expected = $Parts[0].ToLowerInvariant()
+        break
+      }
+    }
+    if (-not $Expected) {
+      throw "$File is not listed in {{.SumsFile}}; not installing."
+    }
+    $Actual = (Get-FileHash -Algorithm SHA256 -Path $Download).Hash.ToLowerInvariant()
+    if ($Actual -ne $Expected) {
+      throw "Checksum mismatch for $File (expected $Expected, got $Actual); not installing."
+    }
+    Write-Host "Checksum OK ($Actual)"
+
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+    Move-Item -Force -Path $Download -Destination $Target
+  }
+  finally {
+    Remove-Item -Recurse -Force -Path $TmpDir -ErrorAction SilentlyContinue
+  }
+
+  $Version = & $Target -version
+  Write-Host "Installed $Version to $Target"
+  Write-Host ''
+
+  $Run = 'devtakeoff'
+  $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $OnPath = $false
+  foreach ($Dir in (($UserPath, $env:Path) -join ';').Split(';')) {
+    if ($Dir.TrimEnd('\') -ieq $InstallDir) { $OnPath = $true }
+  }
+  if (-not $OnPath) {
+    $Run = "& '$Target'"
+    Write-Warning "$InstallDir is not on your PATH. To add it, run:"
+    Write-Host "  [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';$InstallDir', 'User')"
+    Write-Host ''
+  }
+
+  Write-Host 'Next steps:'
+  Write-Host "  1. Run: $Run"
+  Write-Host '  2. Open the login link it prints (http://127.0.0.1:7777/?token=...).'
+  Write-Host '  Your data stays on this machine, in %USERPROFILE%\.devtakeoff. Run this installer again to update.'
+}
+
+Install-DevTakeoff

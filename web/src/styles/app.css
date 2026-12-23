@@ -1,0 +1,79 @@
+/*
+ * App layout glue only. Sunset components are sealed: never target their
+ * classes or internals here, and never set --sunset-* variables (read only).
+ */
+
+/* Log viewer: our own monospace region. */
+.log-view {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  background: var(--sunset-muted);
+  color: var(--sunset-foreground);
+  border: 1px solid var(--sunset-border);
+  border-radius: var(--sunset-radius-md);
+  padding: var(--sunset-space-3);
+  height: 60vh;
+  min-height: 320px;
+  overflow: auto;
+}
+.log-line {
+  display: flex;
+  gap: var(--sunset-space-2);
+  white-space: pre;
+  padding: 0 var(--sunset-space-1);
+  border-radius: var(--sunset-radius-md);
+}
+.log-view.wrap .log-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.log-line.stderr {
+  background: var(--sunset-destructive-subtle);
+}
+.log-line.system {
+  color: var(--sunset-muted-foreground);
+  font-style: italic;
+}
+.log-time,
+.log-stream {
+  color: var(--sunset-muted-foreground);
+  flex: none;
+}
+.log-svc {
+  flex: none;
+  font-weight: 600;
+  min-width: 10ch;
+}
+.log-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.log-view mark {
+  background: var(--sunset-status-warning-subtle);
+  color: var(--sunset-status-warning-subtle-foreground);
+  border-radius: var(--sunset-radius-md);
+}
+.log-svc-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: var(--sunset-space-1);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

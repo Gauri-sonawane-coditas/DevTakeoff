@@ -1,0 +1,13 @@
+# Shared settings consumed by ops tooling. Values are interpolated from the
+# environment at deploy time.
+app:
+  name: sample-shop
+  log_level: ${LOG_LEVEL:-info}
+gateway:
+  orders_url: ${ORDERS_URL}
+database:
+  url: ${DATABASE_URL}
+cache:
+  url: ${REDIS_URL}
+messaging:
+  brokers: ${KAFKA_BROKERS}

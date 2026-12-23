@@ -1,0 +1,28 @@
+# Coditas Lab deployment: https://devtakeoff.coditas.net
+# This is a PUBLIC, read-only demo. The lab puts no login in front of apps,
+# so DEVTAKEOFF_MODE=hosted disables running commands, revealing values and
+# storing secrets. Run DevTakeoff on your own laptop to launch services.
+version: 1
+name: devtakeoff
+# The lab has no Go runtime; deploy/lab/build.sh fetches a pinned,
+# checksum-verified Go toolchain into the build cache and compiles one binary.
+runtime: node22
+size: small
+build:
+  install: sh deploy/lab/build.sh install
+  command: sh deploy/lab/build.sh build
+services:
+  web:
+    start: ./bin/devtakeoff
+    port: 7777
+    healthcheck: /health
+env:
+  DEVTAKEOFF_MODE: hosted
+  DEVTAKEOFF_HOST: 127.0.0.1
+  # Relative to the release folder: the demo resets on every deploy, by design.
+  DEVTAKEOFF_DATA_DIR: .devtakeoff-demo
+  DEVTAKEOFF_ALLOWED_ROOTS: examples
+  DEVTAKEOFF_SEED_PROJECTS: examples/sample-shop
+  # Serves /install.sh and /download/* (built by deploy/lab/build.sh).
+  DEVTAKEOFF_RELEASE_DIR: release
+  DEVTAKEOFF_REPO_URL: https://github.com/Gauri-sonawane-coditas/DevTakeoff

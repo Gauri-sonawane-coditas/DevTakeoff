@@ -1,0 +1,119 @@
+#!/bin/sh
+# DevTakeoff installer for macOS and Linux.
+#
+#   curl -fsSL {{.BaseURL}}/install.sh | sh
+#
+# Downloads the DevTakeoff binary for this machine, checks it against
+# {{.SumsFile}} and installs it to ${DEVTAKEOFF_INSTALL_DIR:-$HOME/.local/bin}.
+# Needs no sudo. Run it again to update.
+set -eu
+
+DEVTAKEOFF_BASE_URL='{{.BaseURL}}'
+
+say() { printf '%s\n' "$*"; }
+fail() {
+  printf 'devtakeoff install: %s\n' "$*" >&2
+  exit 1
+}
+
+download() { # download <url> <file>
+  if command -v curl >/dev/null 2>&1; then
+    case "$1" in
+      https://*) curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1" ;;
+      *) curl -fsSL -o "$2" "$1" ;;
+    esac
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$2" "$1"
+  else
+    fail "curl or wget is needed to download DevTakeoff"
+  fi
+}
+
+sha256_of() { # sha256_of <file>
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{ print tolower($1) }'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{ print tolower($1) }'
+  else
+    return 1
+  fi
+}
+
+main() {
+  # Plain HTTP only for a DevTakeoff on this machine.
+  case "$DEVTAKEOFF_BASE_URL" in
+    *@*) fail "refusing to download from $DEVTAKEOFF_BASE_URL" ;;
+    https://*) ;;
+    http://127.0.0.1 | http://127.0.0.1:* | http://127.0.0.1/* | http://localhost | http://localhost:* | http://localhost/*) ;;
+    *) fail "refusing to download over plain HTTP from $DEVTAKEOFF_BASE_URL; use an https:// address" ;;
+  esac
+
+  case "$(uname -s)" in
+    Linux) OS=linux ;;
+    Darwin) OS=darwin ;;
+    *) fail "unsupported system $(uname -s). On Windows, run in PowerShell: irm $DEVTAKEOFF_BASE_URL/install.ps1 | iex" ;;
+  esac
+  case "$(uname -m)" in
+    x86_64 | amd64) ARCH=amd64 ;;
+    aarch64 | arm64) ARCH=arm64 ;;
+    *) fail "unsupported processor $(uname -m); build DevTakeoff from source instead" ;;
+  esac
+
+  if [ -z "${DEVTAKEOFF_INSTALL_DIR:-}" ] && [ -z "${HOME:-}" ]; then
+    fail "HOME is not set; set DEVTAKEOFF_INSTALL_DIR to the folder to install into"
+  fi
+  INSTALL_DIR="${DEVTAKEOFF_INSTALL_DIR:-$HOME/.local/bin}"
+  TARGET="$INSTALL_DIR/devtakeoff"
+
+  FILE="devtakeoff_${OS}_${ARCH}"
+  BINARY_URL="$DEVTAKEOFF_BASE_URL/download/$FILE"
+  SUMS_URL="$DEVTAKEOFF_BASE_URL/download/{{.SumsFile}}"
+
+  TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t devtakeoff)
+  trap 'rm -rf "$TMP_DIR"' EXIT
+  trap 'exit 130' INT TERM
+
+  say "Downloading DevTakeoff for $OS/$ARCH from $DEVTAKEOFF_BASE_URL"
+  download "$BINARY_URL" "$TMP_DIR/$FILE" || fail "download failed: $BINARY_URL"
+  download "$SUMS_URL" "$TMP_DIR/{{.SumsFile}}" || fail "download failed: $SUMS_URL"
+
+  EXPECTED=$(awk -v f="$FILE" '$2 == f || $2 == "*" f { print tolower($1); exit }' "$TMP_DIR/{{.SumsFile}}")
+  [ -n "$EXPECTED" ] || fail "$FILE is not listed in {{.SumsFile}}; not installing"
+  ACTUAL=$(sha256_of "$TMP_DIR/$FILE") || fail "no checksum tool found (need sha256sum or shasum); not installing an unchecked binary"
+  [ -n "$ACTUAL" ] || fail "could not compute the checksum of $FILE; not installing"
+  if [ "$ACTUAL" != "$EXPECTED" ]; then
+    fail "checksum mismatch for $FILE (expected $EXPECTED, got $ACTUAL); not installing"
+  fi
+  say "Checksum OK ($ACTUAL)"
+
+  mkdir -p "$INSTALL_DIR" || fail "cannot create $INSTALL_DIR"
+  # Copy next to the target, then rename: an update never leaves a half-written binary.
+  cp "$TMP_DIR/$FILE" "$TARGET.tmp.$$" || fail "cannot write to $INSTALL_DIR"
+  chmod 755 "$TARGET.tmp.$$"
+  mv -f "$TARGET.tmp.$$" "$TARGET" || {
+    rm -f "$TARGET.tmp.$$"
+    fail "cannot replace $TARGET"
+  }
+
+  VERSION=$("$TARGET" -version 2>/dev/null) || fail "installed $TARGET but it does not run on this machine"
+  say "Installed $VERSION to $TARGET"
+  say ""
+
+  RUN="devtakeoff"
+  case ":${PATH:-}:" in
+    *":$INSTALL_DIR:"*) ;;
+    *)
+      RUN="$TARGET"
+      say "Warning: $INSTALL_DIR is not on your PATH. Add it to your shell profile:"
+      say "  export PATH=\"$INSTALL_DIR:\$PATH\""
+      say ""
+      ;;
+  esac
+
+  say "Next steps:"
+  say "  1. Run: $RUN"
+  say "  2. Open the login link it prints (http://127.0.0.1:7777/?token=...)."
+  say "  Your data stays on this machine, in ~/.devtakeoff. Run this installer again to update."
+}
+
+main "$@"

@@ -1,0 +1,19 @@
+# Frontend
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Build output
+/bin/
+/release/
+
+# Local data (SQLite, keys, tokens)
+*.db
+*.db-wal
+*.db-shm
+.devtakeoff/
+.devtakeoff-demo/
+
+# Real env files (examples and per-environment non-secret samples are committed)
+.env
+!.env.example
