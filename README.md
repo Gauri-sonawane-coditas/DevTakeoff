@@ -176,3 +176,13 @@ docs/ARCHITECTURE.md     API contract
 Everything downstream (inventory, environments, validation, launching) is language-agnostic.
 
 ## Deploying to Coditas Lab
+
+The public demo runs on [Coditas Lab](https://lab.coditas.net) at https://devtakeoff.coditas.net. It is a **read-only** copy: the lab puts no login in front of apps, so `DEVTAKEOFF_MODE=hosted` turns off running commands, revealing values, storing secrets and changing shared data. It also serves the installer (`/install.sh`, `/install.ps1`) and the release binaries (`/download/*`). The demo resets on every deploy.
+
+How it is built:
+
+- [`lab.yml`](lab.yml) describes the app. The lab has no Go runtime, so it uses `runtime: node22` for the dashboard build.
+- [`deploy/lab/build.sh`](deploy/lab/build.sh) downloads a pinned Go toolchain, checks its SHA-256 against the official value, builds the dashboard, then compiles the server and the five release binaries into `release/`.
+- Dashboard dependencies come from the private `@coditas-ai` registry. The lab adds a read-only token during install, so no token is stored in this repo.
+
+To deploy: push to the `main` branch, open https://lab.coditas.net, click **New app**, pick this repository and the `main` branch, then click **Deploy**. Every later push to `main` deploys again. Check `lab.yml` before pushing with `node <coditas-lab skill>/scripts/check.mjs`.
