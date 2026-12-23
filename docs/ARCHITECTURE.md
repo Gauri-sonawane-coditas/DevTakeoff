@@ -23,6 +23,9 @@ internal/httpapi/              net/http handlers, JSON, SSE, middleware (securit
 internal/watch/                fsnotify watcher: marks project "analysis stale" when config/go files change
 internal/effective/            pure effective-config merge (base + env override + values), command approval hashes
 internal/resolve/              pure value resolution (shell < linked files < local), cached linked-file reader, auto-link rules
+internal/auth/                 team mode: Google OIDC sign-in (PKCE), stateless signed session cookies
+internal/workspace/            team mode: per-person workspace (folder + DB + key + Service), idle eviction
+internal/gitclone/             team mode: validated, sandboxed `git clone` (host allow-list, limits, sanitizing)
 internal/release/              release dir (SHA256SUMS allow-list, safe open) + embedded install.sh / install.ps1 templates
 web/                           React + TypeScript + Vite dashboard -> built into web/dist
 web/embed.go (package `web`)  //go:embed all:dist  (served at / with SPA fallback)

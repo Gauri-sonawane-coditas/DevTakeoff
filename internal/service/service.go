@@ -185,6 +185,9 @@ func (s *Service) Info() domain.AppInfo { return s.InfoFor("") }
 // Host passed the allow-list) is used for install commands when PublicURL is unset.
 func (s *Service) InfoFor(requestBaseURL string) domain.AppInfo {
 	roots := append([]string{}, s.opts.AllowedRoots...)
+	if s.Team() {
+		roots = []string{} // the server's folder layout is nobody's business
+	}
 	info := domain.AppInfo{Mode: s.opts.Mode, Version: s.opts.Version, ExecutionEnabled: !s.Hosted(), AllowedRoots: roots,
 		Install: s.installInfo(requestBaseURL), CloneHosts: []string{}, SecretsDisabled: s.secretsOff(), MaxProjects: s.opts.MaxProjects}
 	if s.Team() && s.opts.Cloner != nil {

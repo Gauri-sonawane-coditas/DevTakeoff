@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,5 +99,79 @@ func TestLoadReleaseDir(t *testing.T) {
 	}
 	if _, err := Load(env(map[string]string{"HOME": "/home/u", "DEVTAKEOFF_REPO_URL": "https://x\n; rm -rf /"})); err == nil {
 		t.Fatal("repo url with control characters must be rejected")
+	}
+}
+
+func teamEnv(extra map[string]string) func(string) string {
+	m := map[string]string{
+		"DEVTAKEOFF_MODE": "team", "LAB_URL": "https://devtakeoff.coditas.net", "DEVTAKEOFF_DATA_DIR": "/data", "HOME": "/home/x",
+		"DEVTAKEOFF_GOOGLE_CLIENT_ID": "id", "DEVTAKEOFF_GOOGLE_CLIENT_SECRET": "secret",
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return func(k string) string { return m[k] }
+}
+
+func TestTeamModeDefaults(t *testing.T) {
+	c, err := Load(teamEnv(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Team() || !c.Shared() || c.Hosted() {
+		t.Fatalf("mode flags wrong: %+v", c)
+	}
+	if c.EmailDomain != "coditas.com" || c.MaxProjects != 10 || c.TeamSecrets || c.SessionTTL != 12*time.Hour {
+		t.Errorf("defaults: %+v", c)
+	}
+	if len(c.GitHosts) != 2 || c.GitHosts[0] != "github.com" {
+		t.Errorf("git hosts = %v", c.GitHosts)
+	}
+	found := false
+	for _, h := range c.AllowedHosts {
+		found = found || h == "devtakeoff.coditas.net"
+	}
+	if !found {
+		t.Errorf("LAB_URL host must be allowed: %v", c.AllowedHosts)
+	}
+}
+
+func TestTeamModeRefusesToStartInsecurely(t *testing.T) {
+	cases := map[string]map[string]string{
+		"no client id":     {"DEVTAKEOFF_GOOGLE_CLIENT_ID": ""},
+		"no client secret": {"DEVTAKEOFF_GOOGLE_CLIENT_SECRET": ""},
+		"no public url":    {"LAB_URL": ""},
+		"plain http url":   {"LAB_URL": "http://devtakeoff.coditas.net"},
+		"short session":    {"DEVTAKEOFF_SESSION_SECRET": "too-short"},
+		"bad domain":       {"DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN": "a@b"},
+		"bad git host":     {"DEVTAKEOFF_GIT_HOSTS": "https://github.com"},
+		"bad secrets flag": {"DEVTAKEOFF_TEAM_SECRETS": "maybe"},
+	}
+	for name, extra := range cases {
+		if _, err := Load(teamEnv(extra)); err == nil {
+			t.Errorf("%s: config accepted", name)
+		}
+	}
+	// The same settings are fine outside team mode: the login settings only matter in team mode.
+	if _, err := Load(func(k string) string { return map[string]string{"DEVTAKEOFF_MODE": "local", "HOME": "/h"}[k] }); err != nil {
+		t.Errorf("local mode must not need team settings: %v", err)
+	}
+	if _, err := Load(teamEnv(map[string]string{"LAB_URL": "http://localhost:7777"})); err != nil {
+		t.Errorf("a loopback http LAB_URL is allowed for development: %v", err)
+	}
+}
+
+func TestTeamModeOptions(t *testing.T) {
+	c, err := Load(teamEnv(map[string]string{
+		"DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN": "@Example.com", "DEVTAKEOFF_GIT_HOSTS": "GitHub.com, git.example.com",
+		"DEVTAKEOFF_MAX_PROJECTS": "3", "DEVTAKEOFF_TEAM_SECRETS": "on", "DEVTAKEOFF_SESSION_TTL": "2h",
+		"DEVTAKEOFF_SESSION_SECRET": strings.Repeat("s", 40),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EmailDomain != "example.com" || c.MaxProjects != 3 || !c.TeamSecrets || c.SessionTTL != 2*time.Hour ||
+		strings.Join(c.GitHosts, ",") != "github.com,git.example.com" {
+		t.Errorf("options not applied: %+v", c)
 	}
 }

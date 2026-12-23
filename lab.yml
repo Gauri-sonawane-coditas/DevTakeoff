@@ -1,7 +1,13 @@
 # Coditas Lab deployment: https://devtakeoff.coditas.net
-# This is a PUBLIC, read-only demo. The lab puts no login in front of apps,
-# so DEVTAKEOFF_MODE=hosted disables running commands, revealing values and
-# storing secrets. Run DevTakeoff on your own laptop to launch services.
+# TEAM mode: people sign in with their Coditas Google account and each person
+# sees only their own projects (own database, key and downloaded repositories).
+# Services are never started on this server; people run DevTakeoff on their
+# laptop for that. See "Team mode" in docs/ARCHITECTURE.md.
+#
+# Before the first deploy, in the lab UI set the two secrets below (values from
+# a Google OAuth *web* client whose authorized redirect URI is
+# https://devtakeoff.coditas.net/auth/google/callback). The deploy fails
+# without them, on purpose: the app never starts without a login.
 version: 1
 name: devtakeoff
 # The lab has no Go runtime; deploy/lab/build.sh fetches a pinned,
@@ -17,12 +23,17 @@ services:
     port: 7777
     healthcheck: /health
 env:
-  DEVTAKEOFF_MODE: hosted
+  DEVTAKEOFF_MODE: team
   DEVTAKEOFF_HOST: 127.0.0.1
-  # Relative to the release folder: the demo resets on every deploy, by design.
-  DEVTAKEOFF_DATA_DIR: .devtakeoff-demo
-  DEVTAKEOFF_ALLOWED_ROOTS: examples
-  DEVTAKEOFF_SEED_PROJECTS: examples/sample-shop
+  # /srv/app/data is the one folder the lab keeps between deploys: everybody's
+  # projects, databases and keys live here. (LAB_URL is set by the lab.)
+  DEVTAKEOFF_DATA_DIR: /srv/app/data
+  DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN: coditas.com
+  DEVTAKEOFF_GIT_HOSTS: github.com,gitlab.com
+  DEVTAKEOFF_MAX_PROJECTS: "10"
   # Serves /install.sh and /download/* (built by deploy/lab/build.sh).
   DEVTAKEOFF_RELEASE_DIR: release
   DEVTAKEOFF_REPO_URL: https://github.com/Gauri-sonawane-coditas/DevTakeoff
+secrets:
+  - DEVTAKEOFF_GOOGLE_CLIENT_ID
+  - DEVTAKEOFF_GOOGLE_CLIENT_SECRET

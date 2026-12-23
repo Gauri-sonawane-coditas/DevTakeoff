@@ -114,8 +114,8 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if v := strings.TrimSpace(getenv("DEVTAKEOFF_MODE")); v != "" {
 		v = strings.ToLower(v)
-		if v != "local" && v != "hosted" {
-			errs = append(errs, fmt.Errorf("DEVTAKEOFF_MODE must be \"local\" or \"hosted\", got %q", v))
+		if v != "local" && v != "hosted" && v != "team" {
+			errs = append(errs, fmt.Errorf("DEVTAKEOFF_MODE must be \"local\", \"hosted\" or \"team\", got %q", v))
 		} else {
 			cfg.Mode = v
 		}

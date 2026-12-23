@@ -37,6 +37,12 @@ if [ "$STEP" = install ] || [ "$STEP" = all ]; then
   (cd web && npm ci)
   echo "Downloading Go modules"
   go mod download
+  # Team mode adds projects with `git clone`; say plainly in the deploy log if git is missing.
+  if command -v git >/dev/null 2>&1; then
+    echo "git found: $(git --version)"
+  else
+    echo "WARNING: git is not installed on this runtime: people can sign in but cannot add projects (GIT_UNAVAILABLE)." >&2
+  fi
 fi
 
 if [ "$STEP" = build ] || [ "$STEP" = all ]; then

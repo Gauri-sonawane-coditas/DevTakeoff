@@ -77,6 +77,25 @@ func (a *api) routes(mux *http.ServeMux) {
 		}
 		return created(s(r).ImportProject(r.Context(), in))
 	})
+	// Team mode: add a project by cloning a git repository, and refresh it later.
+	h("POST /api/projects/clone", func(r *http.Request) (int, any, error) {
+		var in service.CloneInput
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		return created(s(r).CloneProject(r.Context(), in))
+	})
+	h("POST /api/projects/{id}/sync", func(r *http.Request) (int, any, error) {
+		id, err := pathID(r, "id")
+		if err != nil {
+			return 0, nil, err
+		}
+		var in service.SyncInput
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		return ok(s(r).SyncProject(r.Context(), id, in))
+	})
 	h("GET /api/projects/{id}", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {

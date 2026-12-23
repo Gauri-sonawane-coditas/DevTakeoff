@@ -110,7 +110,7 @@ Requires Go 1.23+ and Node 20+.
 | `PORT` | `7777` | HTTP port |
 | `DEVTAKEOFF_HOST` | `127.0.0.1` | Bind address (never defaults to 0.0.0.0: the tool runs commands) |
 | `DEVTAKEOFF_DATA_DIR` | `~/.devtakeoff` | SQLite DB, encryption key, auth token (dir 0700, files 0600) |
-| `DEVTAKEOFF_MODE` | `local` | `hosted` = public demo: no execution, no exports, no secret values |
+| `DEVTAKEOFF_MODE` | `local` | `hosted` = public demo (no execution, no exports, no secret values); `team` = shared server with Google login, see [Team mode](#team-mode-shared-server-with-login) |
 | `DEVTAKEOFF_ALLOWED_ROOTS` | empty | `:`-separated dirs projects must live under (hosted: defaults to the seed projects) |
 | `DEVTAKEOFF_SEED_PROJECTS` | empty | Hosted mode: projects imported on first start |
 | `DEVTAKEOFF_ALLOWED_HOSTS` | `localhost,127.0.0.1,::1` | Host header allow-list; `LAB_URL`'s host is added |
@@ -123,7 +123,32 @@ Requires Go 1.23+ and Node 20+.
 | `DEVTAKEOFF_RELEASE_DIR` | empty | Release binaries + `SHA256SUMS` served at `/download/*`, `/install.sh`, `/install.ps1` (`make release` builds them) |
 | `DEVTAKEOFF_REPO_URL` | empty | Source repository shown in the install instructions |
 
+Team mode adds its own variables (login, git hosts, limits); they are listed in the next section.
+
 Relative paths are resolved against the working directory.
+
+## Team mode: shared server with login
+
+`DEVTAKEOFF_MODE=team` is for one shared deployment (Coditas Lab). People sign in with their Coditas Google account and **each person sees only their own projects**.
+
+- **Private workspaces.** Every person gets their own folder, SQLite database, encryption key and cloned repositories under `<data dir>/users/<id>/` (0700). The session decides which workspace answers a request, so there is no owner column to forget in a query, and one person's ids can never reach another person's rows.
+- **Projects come from git.** "Add project" clones an `https://` repository from an allowed host (default `github.com`, `gitlab.com`). For private repositories, paste a read-only personal access token: it is used for that one download and never stored. **Sync from git** refreshes a project. Symlinks are removed, history is dropped, size and file count are capped, and nothing from the repository is ever executed.
+- **Nothing runs on the server.** Starting services, exports and probes stay off, and the server's own environment is never read. Run DevTakeoff on your laptop to launch services.
+- **Secrets are refused by default** (same rule as the public demo). `DEVTAKEOFF_TEAM_SECRETS=on` allows storing them, sealed with the person's own key. The key sits next to the database on the server, so anyone with access to the server's disk can read them: decide deliberately.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LAB_URL` | required | Public **https** URL. The Google redirect URI is `<LAB_URL>/auth/google/callback` |
+| `DEVTAKEOFF_GOOGLE_CLIENT_ID`, `DEVTAKEOFF_GOOGLE_CLIENT_SECRET` | required | Google OAuth *web* client. Startup fails without them |
+| `DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN` | `coditas.com` | Only verified accounts of this Google Workspace domain can sign in |
+| `DEVTAKEOFF_SESSION_SECRET` | generated, kept in the data dir | Signs session cookies (32+ characters) |
+| `DEVTAKEOFF_SESSION_TTL` | `12h` | Session lifetime. Sessions are stateless cookies: they can't be revoked early |
+| `DEVTAKEOFF_GIT_HOSTS` | `github.com,gitlab.com` | Hosts people may clone from |
+| `DEVTAKEOFF_MAX_PROJECTS` | `10` | Projects per person (0 = unlimited) |
+| `DEVTAKEOFF_TEAM_SECRETS` | `off` | `on` allows secret values |
+| `DEVTAKEOFF_DATA_DIR` | `~/.devtakeoff` | **Must be persistent** (on Lab: `/srv/app/data`) or projects vanish on every deploy |
+
+The server needs the `git` binary on its `PATH` to add projects. Try it locally: create a Google OAuth web client with redirect URI `http://localhost:7777/auth/google/callback`, then run with `DEVTAKEOFF_MODE=team LAB_URL=http://localhost:7777 DEVTAKEOFF_GOOGLE_CLIENT_ID=… DEVTAKEOFF_GOOGLE_CLIENT_SECRET=… ./bin/devtakeoff`.
 
 ## Security model
 
@@ -153,6 +178,9 @@ internal/validation      rules engine (pure)
 internal/process         process manager, shell-words, log buffers
 internal/deps            topological order, TCP probes, port checks
 internal/crypto          AES-GCM sealing, key and token files
+internal/auth            Google sign-in (OIDC + PKCE) and signed session cookies (team mode)
+internal/workspace       one private workspace per signed-in person (team mode)
+internal/gitclone        safe, limited `git clone` of allowed hosts (team mode)
 internal/store           repository interfaces + SQLite (modernc.org/sqlite, migrations)
 internal/service         use-cases (handlers call only this layer)
 internal/httpapi         REST, SSE, middleware, embedded dashboard
@@ -177,12 +205,20 @@ Everything downstream (inventory, environments, validation, launching) is langua
 
 ## Deploying to Coditas Lab
 
-The public demo runs on [Coditas Lab](https://lab.coditas.net) at https://devtakeoff.coditas.net. It is a **read-only** copy: the lab puts no login in front of apps, so `DEVTAKEOFF_MODE=hosted` turns off running commands, revealing values, storing secrets and changing shared data. It also serves the installer (`/install.sh`, `/install.ps1`) and the release binaries (`/download/*`). The demo resets on every deploy.
+DevTakeoff runs on [Coditas Lab](https://lab.coditas.net) at https://devtakeoff.coditas.net in [team mode](#team-mode-shared-server-with-login): Coditas Google sign-in, one private workspace per person. It also serves the installer (`/install.sh`, `/install.ps1`) and the release binaries (`/download/*`) without a login, so people can install it on their laptop.
 
 How it is built:
 
 - [`lab.yml`](lab.yml) describes the app. The lab has no Go runtime, so it uses `runtime: node22` for the dashboard build.
-- [`deploy/lab/build.sh`](deploy/lab/build.sh) downloads a pinned Go toolchain, checks its SHA-256 against the official value, builds the dashboard, then compiles the server and the five release binaries into `release/`.
+- [`deploy/lab/build.sh`](deploy/lab/build.sh) downloads a pinned Go toolchain, checks its SHA-256 against the official value, builds the dashboard, then compiles the server and the five release binaries into `release/`. It also logs whether `git` exists on the runtime.
 - Dashboard dependencies come from the private `@coditas-ai` registry. The lab adds a read-only token during install, so no token is stored in this repo.
+- Everybody's data lives in `/srv/app/data`, the one folder the lab keeps between deploys.
+
+**One-time setup before the first deploy**
+
+1. In Google Cloud Console, create an OAuth client of type *Web application* in the Coditas organization (consent screen: *Internal*). Add the authorized redirect URI `https://devtakeoff.coditas.net/auth/google/callback`.
+2. In the lab UI, set the secrets `DEVTAKEOFF_GOOGLE_CLIENT_ID` and `DEVTAKEOFF_GOOGLE_CLIENT_SECRET` for the app. The deploy fails without them, on purpose.
 
 To deploy: push to the `main` branch, open https://lab.coditas.net, click **New app**, pick this repository and the `main` branch, then click **Deploy**. Every later push to `main` deploys again. Check `lab.yml` before pushing with `node <coditas-lab skill>/scripts/check.mjs`.
+
+The old read-only public demo is still available: run with `DEVTAKEOFF_MODE=hosted` (see the configuration table).
