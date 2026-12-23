@@ -27,7 +27,7 @@ import { PencilSimpleIcon, TerminalWindowIcon, TreeStructureIcon } from '@phosph
 import { ApiError, api } from '../api/client';
 import type { LiveService } from '../lib/env';
 import { useProject } from '../state/project';
-import { useExecutionGuard, useReadOnlyGuard } from '../state/app';
+import { useApp, useExecutionGuard, useReadOnlyGuard } from '../state/app';
 import { useToast } from '../state/toast';
 import { useResource } from '../hooks/useResource';
 import { useNow } from '../hooks/useNow';
@@ -90,6 +90,7 @@ export function ServicesPage() {
   const { projectId, services, servicesError, reloadServices, requestStart, upsertService, activeProfile, baseServices } = useProject();
   const envName = activeProfile?.name ?? 'this environment';
   const execBlocked = useExecutionGuard();
+  const { info } = useApp();
   const readOnly = useReadOnlyGuard();
   const toast = useToast();
   const now = useNow(1000);
@@ -232,7 +233,7 @@ export function ServicesPage() {
                               ]}
                             >
                               <DropdownMenuItem disabled={Boolean(startReason(s))} onSelect={() => requestStart({ kind: 'service', action: 'restart', service: s })}>
-                                Restart{startReason(s) ? ` (${execBlocked ? 'hosted demo' : !s.enabled ? 'disabled' : 'not approved'})` : ''}
+                                Restart{startReason(s) ? ` (${execBlocked ? (info?.mode === 'team' ? 'shared server' : 'hosted demo') : !s.enabled ? 'disabled' : 'not approved'})` : ''}
                               </DropdownMenuItem>
                               {s.commandApproved ? (
                                 <DropdownMenuItem disabled={Boolean(readOnly)} onSelect={() => setApproval(s, false)}>

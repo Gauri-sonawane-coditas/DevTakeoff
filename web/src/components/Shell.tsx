@@ -9,6 +9,7 @@ import {
   Sidebar,
   SidebarBrand,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -19,6 +20,7 @@ import {
   SidebarMenuItem,
   SidebarNav,
   SidebarProvider,
+  SidebarUser,
 } from '@coditas-ai/sunset-ui';
 import {
   BookOpenTextIcon,
@@ -34,7 +36,10 @@ import {
   TreeStructureIcon,
   BracketsCurlyIcon,
 } from '@phosphor-icons/react';
+import { api } from '../api/client';
 import { useApp, useReadOnlyGuard } from '../state/app';
+import { useToast } from '../state/toast';
+import { goTo } from '../lib/navigate';
 import { HOW_IT_WORKS_PATH } from '../lib/links';
 
 export const SECTIONS = [
@@ -52,8 +57,29 @@ export function sectionLabel(pathname: string): string {
   return SECTIONS.find((s) => s.to === seg)?.label ?? 'Overview';
 }
 
+/** Team mode: who is signed in, with a menu to sign out. */
+function AccountMenu() {
+  const { me } = useApp();
+  const toast = useToast();
+  if (!me) return null;
+  const signOutOfTeam = async () => {
+    try {
+      await api.logout();
+    } catch (err) {
+      toast.error(err, "Couldn't sign out");
+      return;
+    }
+    goTo('/');
+  };
+  return (
+    <SidebarUser name={me.name || me.email} subtitle={me.name ? me.email : undefined} src={me.picture || undefined} online={false}>
+      <DropdownMenuItem onSelect={() => void signOutOfTeam()}>Sign out</DropdownMenuItem>
+    </SidebarUser>
+  );
+}
+
 function ProjectSwitcher() {
-  const { projects } = useApp();
+  const { projects, info } = useApp();
   const readOnly = useReadOnlyGuard();
   const { projectId } = useParams();
   const navigate = useNavigate();
@@ -78,7 +104,9 @@ function ProjectSwitcher() {
             ))}
             {projects?.length ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem onSelect={() => navigate('/')}>All projects</DropdownMenuItem>
-            {!readOnly && <DropdownMenuItem onSelect={() => navigate('/?import=1')}>Import project…</DropdownMenuItem>}
+            {!readOnly && (
+              <DropdownMenuItem onSelect={() => navigate('/?import=1')}>{info?.mode === 'team' ? 'Add project…' : 'Import project…'}</DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
@@ -87,6 +115,7 @@ function ProjectSwitcher() {
 }
 
 export function Shell() {
+  const { info } = useApp();
   const { projectId } = useParams();
   const { pathname } = useLocation();
   const active = projectId ? sectionLabel(pathname) : 'Projects';
@@ -96,7 +125,7 @@ export function Shell() {
       <Sidebar collapsible="icon">
         <SidebarContent>
           <SidebarHeader>
-            <SidebarBrand name="DevTakeoff" description="Local dev environments" href="/" logo={<RocketLaunchIcon weight="duotone" />} />
+            <SidebarBrand name="DevTakeoff" description={info?.mode === 'team' ? 'Team workspace' : 'Local dev environments'} href="/" logo={<RocketLaunchIcon weight="duotone" />} />
           </SidebarHeader>
           <SidebarNav label="DevTakeoff sections">
             <SidebarGroup>
@@ -149,6 +178,11 @@ export function Shell() {
             </SidebarGroup>
           </SidebarNav>
         </SidebarContent>
+        {info?.mode === 'team' && (
+          <SidebarFooter>
+            <AccountMenu />
+          </SidebarFooter>
+        )}
       </Sidebar>
       <SidebarInset>
         <Outlet />

@@ -60,6 +60,7 @@ type Sub = 'variables' | 'config' | 'files';
 function EnvironmentDetail({ profile, version, bump }: { profile: Profile; version: number; bump: () => void }) {
   const { projectId, detail, activeProfile, activateProfile, reloadProfiles, reloadDetail, reloadEffective, baseServices, envVersion } = useProject();
   const execBlocked = useExecutionGuard();
+  const { info } = useApp();
   const readOnly = useReadOnlyGuard();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
@@ -120,7 +121,7 @@ function EnvironmentDetail({ profile, version, bump }: { profile: Profile; versi
               <DropdownMenuContent>
                 <DropdownMenuItem onSelect={() => setDialog('import')}>Paste .env content…</DropdownMenuItem>
                 <DropdownMenuItem disabled={Boolean(execBlocked)} onSelect={() => setDialog('export')}>
-                  Export to file{execBlocked ? ' (not in hosted demo)' : '…'}
+                  Export to file{execBlocked ? (info?.mode === 'team' ? ' (not on the shared server)' : ' (not in hosted demo)') : '…'}
                 </DropdownMenuItem>
                 <DropdownMenuItem disabled={Boolean(readOnly)} onSelect={() => setDialog('rename')}>
                   Rename{readOnly ? ' (read-only demo)' : '…'}
@@ -313,7 +314,7 @@ function MatrixTab() {
 
 export function EnvironmentPage() {
   const { projectId, profiles, activeProfile, reloadDetail } = useProject();
-  const { secretsDisabled } = useApp();
+  const { secretsDisabled, info } = useApp();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'environments';
   const status = params.get('status') as VariableStatus | null;
@@ -327,8 +328,12 @@ export function EnvironmentPage() {
     <ProjectFrame section="Environment" description="Dev, UAT, QA and your own environments: values and config for each, stored on this machine.">
       {secretsDisabled && (
         <Alert variant="info">
-          <AlertTitle>This is a public demo. Don't enter real secrets.</AlertTitle>
-          <AlertDescription>Secret values can't be stored or revealed here. Run DevTakeoff on your laptop for real projects.</AlertDescription>
+          <AlertTitle>{info?.mode === 'team' ? "Secrets aren't stored on the shared server." : "This is a public demo. Don't enter real secrets."}</AlertTitle>
+          <AlertDescription>
+            {info?.mode === 'team'
+              ? 'Secret values can’t be stored or revealed here. Run DevTakeoff on your laptop to work with real secrets.'
+              : 'Secret values can’t be stored or revealed here. Run DevTakeoff on your laptop for real projects.'}
+          </AlertDescription>
         </Alert>
       )}
       <Tabs value={tab} onValueChange={setTab}>

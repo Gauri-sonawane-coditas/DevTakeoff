@@ -17,6 +17,7 @@ import (
 
 	"github.com/devtakeoff/devtakeoff/internal/deps"
 	"github.com/devtakeoff/devtakeoff/internal/domain"
+	"github.com/devtakeoff/devtakeoff/internal/gitclone"
 	"github.com/devtakeoff/devtakeoff/internal/process"
 	"github.com/devtakeoff/devtakeoff/internal/resolve"
 	"github.com/devtakeoff/devtakeoff/internal/store"
@@ -76,7 +77,19 @@ type Options struct {
 	PickFolder func(ctx context.Context, start string) (string, error)
 	// RepoURL is the source repository, for display only.
 	RepoURL string
-	Logger  *slog.Logger
+	// Team mode: where projects come from and what people may store.
+	Cloner      Cloner
+	MaxProjects int  // per person; 0 = unlimited
+	TeamSecrets bool // allow storing/revealing secret values (sealed with the person's own key)
+	Logger      *slog.Logger
+}
+
+// Cloner downloads git repositories (implemented by gitclone.Cloner).
+type Cloner interface {
+	Parse(raw string) (gitclone.Repo, error)
+	Clone(ctx context.Context, repo gitclone.Repo, ref, token, dest string) error
+	Hosts() []string
+	Available() error
 }
 
 // Service implements every use-case.
@@ -100,6 +113,9 @@ type Service struct {
 
 	rateMu      sync.Mutex
 	lastAnalyze map[int64]time.Time
+
+	// cloneMu serializes clone/sync per person (team mode).
+	cloneMu sync.Mutex
 }
 
 // New wires the service layer. watcher may be nil.
@@ -143,8 +159,24 @@ func (s *Service) Close() {
 	s.bgWG.Wait()
 }
 
-// Hosted reports whether this is the public demo mode.
-func (s *Service) Hosted() bool { return s.opts.Mode == domain.ModeHosted }
+// Hosted reports whether this server runs for other people (the public demo or
+// the team server): no command execution, no exports, no probes, and the
+// server's own environment is never exposed.
+func (s *Service) Hosted() bool {
+	return s.opts.Mode == domain.ModeHosted || s.opts.Mode == domain.ModeTeam
+}
+
+// Demo reports whether this is the public, read-only demo.
+func (s *Service) Demo() bool { return s.opts.Mode == domain.ModeHosted }
+
+// Team reports whether this is the shared team server (login, private workspaces).
+func (s *Service) Team() bool { return s.opts.Mode == domain.ModeTeam }
+
+// secretsOff reports whether secret values can't be stored or revealed: always
+// in the public demo, and on the team server unless explicitly enabled.
+func (s *Service) secretsOff() bool {
+	return s.Demo() || (s.Team() && !s.opts.TeamSecrets)
+}
 
 // Info returns AppInfo, with install commands based on PublicURL only.
 func (s *Service) Info() domain.AppInfo { return s.InfoFor("") }
@@ -153,8 +185,13 @@ func (s *Service) Info() domain.AppInfo { return s.InfoFor("") }
 // Host passed the allow-list) is used for install commands when PublicURL is unset.
 func (s *Service) InfoFor(requestBaseURL string) domain.AppInfo {
 	roots := append([]string{}, s.opts.AllowedRoots...)
-	return domain.AppInfo{Mode: s.opts.Mode, Version: s.opts.Version, ExecutionEnabled: !s.Hosted(), AllowedRoots: roots,
-		Install: s.installInfo(requestBaseURL)}
+	info := domain.AppInfo{Mode: s.opts.Mode, Version: s.opts.Version, ExecutionEnabled: !s.Hosted(), AllowedRoots: roots,
+		Install: s.installInfo(requestBaseURL), CloneHosts: []string{}, SecretsDisabled: s.secretsOff(), MaxProjects: s.opts.MaxProjects}
+	if s.Team() && s.opts.Cloner != nil {
+		info.CanClone = true
+		info.CloneHosts = s.opts.Cloner.Hosts()
+	}
+	return info
 }
 
 // ---- errors ----------------------------------------------------------------
@@ -173,7 +210,7 @@ func errReadOnly() error {
 
 // readOnly refuses configuration changes in hosted mode.
 func (s *Service) readOnly() error {
-	if s.Hosted() {
+	if s.Demo() {
 		return errReadOnly()
 	}
 	return nil

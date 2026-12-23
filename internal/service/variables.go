@@ -95,7 +95,7 @@ func (s *Service) PatchVariable(ctx context.Context, projectID int64, name strin
 		m.Required = *in.Required
 	}
 	if in.Secret != nil {
-		if !*in.Secret && s.Hosted() {
+		if !*in.Secret && s.secretsOff() {
 			return domain.DiscoveredVariable{}, errSecretsDisabled()
 		}
 		b := *in.Secret

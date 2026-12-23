@@ -18,6 +18,22 @@ export interface Project {
   stale: boolean;
   stack: StackItem[];
   activeProfileId: number | null;
+  /** Set for projects cloned from git (team mode); absent/null for folder imports. */
+  repo?: RepoInfo | null;
+}
+
+export interface RepoInfo {
+  url: string;
+  ref: string;
+  syncedAt: string;
+}
+
+/** The signed-in person (team mode, GET /api/me). */
+export interface Me {
+  email: string;
+  name: string;
+  /** Google profile picture URL; may be empty. */
+  picture?: string;
 }
 
 export type ConfigFormat = 'dotenv' | 'yaml' | 'json' | 'toml';
@@ -271,10 +287,18 @@ export interface Settings {
 }
 
 export interface AppInfo {
-  mode: 'local' | 'hosted';
+  mode: 'local' | 'hosted' | 'team';
   version: string;
   executionEnabled: boolean;
   allowedRoots: string[];
+  /** Team mode: projects can be added by cloning a git repo (absent on older servers). */
+  canClone?: boolean;
+  /** Team mode: hosts a project may be cloned from. */
+  cloneHosts?: string[];
+  /** Secret values can't be stored or revealed (absent on older servers: hosted only). */
+  secretsDisabled?: boolean;
+  /** Projects allowed per person; 0 = unlimited. */
+  maxProjects?: number;
   /** How to install DevTakeoff on a laptop (absent on older servers). */
   install?: InstallInfo;
 }

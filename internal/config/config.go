@@ -22,7 +22,14 @@ const (
 	DefaultLogBuffer       = 5000
 	DefaultHealthTimeout   = 30 * time.Second
 	DefaultMaxRestarts     = 5
+
+	DefaultEmailDomain = "coditas.com"
+	DefaultSessionTTL  = 12 * time.Hour
+	DefaultMaxProjects = 10
 )
+
+// DefaultGitHosts are the hosts team mode may clone from.
+var DefaultGitHosts = []string{"github.com", "gitlab.com"}
 
 // DefaultAllowedHosts is the default Host header allow-list.
 var DefaultAllowedHosts = []string{"localhost", "127.0.0.1", "::1"}
@@ -32,7 +39,7 @@ type Config struct {
 	Port            int
 	Host            string
 	DataDir         string
-	Mode            string // "local" or "hosted"
+	Mode            string // "local", "hosted" or "team"
 	AllowedRoots    []string
 	AllowedHosts    []string
 	ShutdownTimeout time.Duration
@@ -47,10 +54,26 @@ type Config struct {
 	ReleaseDir string
 	// RepoURL is the source repository, shown in the install instructions.
 	RepoURL string
+
+	// Team mode (shared deployment with Google login).
+	GoogleClientID     string
+	GoogleClientSecret string
+	EmailDomain        string
+	SessionSecret      string // empty = generated and kept in the data dir
+	SessionTTL         time.Duration
+	GitHosts           []string
+	MaxProjects        int
+	TeamSecrets        bool
 }
 
 // Hosted reports whether the server runs as a public demo.
 func (c Config) Hosted() bool { return c.Mode == "hosted" }
+
+// Team reports whether the server is a shared, login-protected deployment.
+func (c Config) Team() bool { return c.Mode == "team" }
+
+// Shared reports whether the server runs for other people (no command execution).
+func (c Config) Shared() bool { return c.Hosted() || c.Team() }
 
 // Addr returns the listen address.
 func (c Config) Addr() string { return net.JoinHostPort(c.Host, strconv.Itoa(c.Port)) }
@@ -182,11 +205,89 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	cfg.loadTeam(getenv, &errs)
+
 	// In hosted mode without explicit roots, restrict imports to the seed projects.
 	if cfg.Hosted() && len(cfg.AllowedRoots) == 0 {
 		cfg.AllowedRoots = append(cfg.AllowedRoots, cfg.SeedProjects...)
 	}
 	return cfg, errors.Join(errs...)
+}
+
+// loadTeam reads the team-mode variables and, in team mode, requires the ones
+// the login cannot work (or would be unsafe) without.
+func (cfg *Config) loadTeam(getenv func(string) string, errs *[]error) {
+	cfg.EmailDomain = DefaultEmailDomain
+	cfg.SessionTTL = DefaultSessionTTL
+	cfg.MaxProjects = DefaultMaxProjects
+	cfg.GitHosts = append([]string{}, DefaultGitHosts...)
+	if v := strings.ToLower(strings.TrimSpace(getenv("DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN"))); v != "" {
+		v = strings.TrimPrefix(v, "@")
+		if strings.ContainsAny(v, " @/") || !strings.Contains(v, ".") {
+			*errs = append(*errs, fmt.Errorf("DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN must be a domain such as coditas.com, got %q", v))
+		} else {
+			cfg.EmailDomain = v
+		}
+	}
+	cfg.GoogleClientID = strings.TrimSpace(getenv("DEVTAKEOFF_GOOGLE_CLIENT_ID"))
+	cfg.GoogleClientSecret = strings.TrimSpace(getenv("DEVTAKEOFF_GOOGLE_CLIENT_SECRET"))
+	cfg.SessionSecret = strings.TrimSpace(getenv("DEVTAKEOFF_SESSION_SECRET"))
+	if cfg.SessionSecret != "" && len(cfg.SessionSecret) < 32 {
+		*errs = append(*errs, errors.New("DEVTAKEOFF_SESSION_SECRET must be at least 32 characters"))
+	}
+	if d, err := durationEnv(getenv, "DEVTAKEOFF_SESSION_TTL", cfg.SessionTTL); err != nil {
+		*errs = append(*errs, err)
+	} else {
+		cfg.SessionTTL = d
+	}
+	if n, err := intEnv(getenv, "DEVTAKEOFF_MAX_PROJECTS", cfg.MaxProjects, 0, 1000); err != nil {
+		*errs = append(*errs, err)
+	} else {
+		cfg.MaxProjects = n
+	}
+	if v := strings.TrimSpace(getenv("DEVTAKEOFF_GIT_HOSTS")); v != "" {
+		cfg.GitHosts = nil
+		for _, h := range strings.Split(v, ",") {
+			h = strings.ToLower(strings.TrimSpace(h))
+			if h == "" {
+				continue
+			}
+			if strings.ContainsAny(h, "/@: ") {
+				*errs = append(*errs, fmt.Errorf("DEVTAKEOFF_GIT_HOSTS entries must be bare host names, got %q", h))
+				continue
+			}
+			cfg.GitHosts = append(cfg.GitHosts, h)
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(getenv("DEVTAKEOFF_TEAM_SECRETS"))) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		cfg.TeamSecrets = true
+	default:
+		*errs = append(*errs, errors.New("DEVTAKEOFF_TEAM_SECRETS must be on or off"))
+	}
+	if !cfg.Team() {
+		return
+	}
+	if cfg.GoogleClientID == "" || cfg.GoogleClientSecret == "" {
+		*errs = append(*errs, errors.New("team mode needs DEVTAKEOFF_GOOGLE_CLIENT_ID and DEVTAKEOFF_GOOGLE_CLIENT_SECRET (Google OAuth web client)"))
+	}
+	if cfg.LabURL == "" {
+		*errs = append(*errs, errors.New("team mode needs LAB_URL: the public https URL, used for the Google redirect URI"))
+	} else if u, err := url.Parse(cfg.LabURL); err == nil && u.Scheme != "https" && !isLoopbackHost(u.Hostname()) {
+		*errs = append(*errs, fmt.Errorf("team mode needs an https LAB_URL (sessions are cookies), got %q", cfg.LabURL))
+	}
+	if len(cfg.GitHosts) == 0 {
+		*errs = append(*errs, errors.New("DEVTAKEOFF_GIT_HOSTS must list at least one host in team mode"))
+	}
+}
+
+func isLoopbackHost(h string) bool {
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 func durationEnv(getenv func(string) string, key string, def time.Duration) (time.Duration, error) {

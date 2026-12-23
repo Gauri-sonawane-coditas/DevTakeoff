@@ -35,6 +35,10 @@ func (s *Service) ImportProject(ctx context.Context, in ImportInput) (domain.Pro
 	if err := s.readOnly(); err != nil {
 		return domain.Project{}, err
 	}
+	if s.Team() {
+		return domain.Project{}, domain.NewError(domain.ErrForbidden, "IMPORT_PATH_DISABLED",
+			"The team server can't read folders from your computer", "Add the project from its git repository instead.")
+	}
 	return s.importProject(ctx, in)
 }
 
@@ -255,12 +259,14 @@ func (s *Service) ProjectDetail(ctx context.Context, id int64) (domain.ProjectDe
 }
 
 // DeleteProject stops the project's processes and removes DevTakeoff's
-// metadata. Project files are never touched.
+// metadata. Project files are never touched, except the downloaded copy of a
+// cloned project on the team server (it lives in the person's own workspace).
 func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 	if err := s.readOnly(); err != nil {
 		return err
 	}
-	if _, err := s.store.GetProject(ctx, id); err != nil {
+	p, err := s.store.GetProject(ctx, id)
+	if err != nil {
 		return err
 	}
 	s.runner.StopProject(id)
@@ -272,7 +278,13 @@ func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 		s.runner.Forget(id, sv.Name)
 	}
 	s.runner.Logs().Clear(id, nil)
-	return s.store.DeleteProject(ctx, id)
+	if err := s.store.DeleteProject(ctx, id); err != nil {
+		return err
+	}
+	if p.Repo != nil {
+		s.removeClone(p.Path)
+	}
+	return nil
 }
 
 // Browse lists sub-directories (for the project picker).
@@ -330,7 +342,7 @@ func (s *Service) Seed(ctx context.Context, paths []string) {
 		return
 	}
 	if len(existing) > 0 {
-		if !s.Hosted() {
+		if !s.Demo() {
 			return
 		}
 		// The hosted demo starts fresh on every boot.

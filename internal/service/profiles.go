@@ -387,12 +387,12 @@ func (s *Service) PutProfileVar(ctx context.Context, projectID, profileID int64,
 	}
 	secret := envdiscovery.IsSecret(name, m, existingSecret)
 	if in.Secret != nil {
-		if !*in.Secret && s.Hosted() {
+		if !*in.Secret && s.secretsOff() {
 			return domain.ProfileVariable{}, errSecretsDisabled()
 		}
 		secret = *in.Secret
 	}
-	if s.Hosted() && (secret || domain.IsSecretName(name)) {
+	if s.secretsOff() && (secret || domain.IsSecretName(name)) {
 		return domain.ProfileVariable{}, errSecretsDisabled()
 	}
 	if s.Hosted() {
@@ -425,7 +425,7 @@ func (s *Service) DeleteProfileVar(ctx context.Context, projectID, profileID int
 
 // RevealProfileVar returns a plaintext value (local mode only).
 func (s *Service) RevealProfileVar(ctx context.Context, projectID, profileID int64, name string) (string, error) {
-	if s.Hosted() {
+	if s.secretsOff() {
 		return "", errSecretsDisabled()
 	}
 	_, pr, err := s.projectProfile(ctx, projectID, profileID)
@@ -494,7 +494,7 @@ func (s *Service) ImportVariables(ctx context.Context, projectID, profileID int6
 			m = &mm
 		}
 		secret := envdiscovery.IsSecret(e.Key, m, false)
-		if s.Hosted() && (secret || domain.IsSecretName(e.Key)) {
+		if s.secretsOff() && (secret || domain.IsSecretName(e.Key)) {
 			res.Skipped++
 			res.SkippedSecrets = append(res.SkippedSecrets, e.Key)
 			continue

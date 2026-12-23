@@ -34,7 +34,7 @@ func TestMigrationsIdempotentAndPermissions(t *testing.T) {
 	}
 	defer s2.Close()
 	var n int
-	if err := s2.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != 3 {
+	if err := s2.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != 4 {
 		t.Fatalf("migrations recorded = %d (%v)", n, err)
 	}
 	st, _ := os.Stat(filepath.Dir(path))
@@ -237,5 +237,35 @@ func TestProfilesVarsOverridesApprovalsCascade(t *testing.T) {
 	}
 	if ok, _ := s.IsApproved(ctx, ApprovalService, svc.ID, "x"); ok {
 		t.Fatal("approval survived project delete")
+	}
+}
+
+func TestProjectRepoRoundTrip(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	p := &domain.Project{Name: "shop", Path: "/repos/shop", Repo: &domain.RepoInfo{URL: "https://github.com/acme/shop", Ref: "main", SyncedAt: at}}
+	if err := s.CreateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(ctx, p.ID)
+	if err != nil || got.Repo == nil || got.Repo.URL != "https://github.com/acme/shop" || got.Repo.Ref != "main" || !got.Repo.SyncedAt.Equal(at) {
+		t.Fatalf("repo after create = %+v (%v)", got.Repo, err)
+	}
+	later := at.Add(time.Hour)
+	got.Repo.SyncedAt = later
+	if err := s.UpdateProject(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetProject(ctx, p.ID)
+	if !got.Repo.SyncedAt.Equal(later) {
+		t.Fatalf("syncedAt after update = %v", got.Repo.SyncedAt)
+	}
+	plain := &domain.Project{Name: "local", Path: "/src/local"}
+	if err := s.CreateProject(ctx, plain); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetProject(ctx, plain.ID); got.Repo != nil {
+		t.Fatalf("plain project must have no repo, got %+v", got.Repo)
 	}
 }

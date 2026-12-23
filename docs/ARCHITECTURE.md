@@ -324,3 +324,40 @@ Cookies are not isolated by port, so any other server on 127.0.0.1/localhost (in
 - Compose infra filter: `environment:` keys of infra-image services are skipped; `${VAR}` references inside them still count (so in examples/sample-shop `POSTGRES_PASSWORD` remains only as the `${POSTGRES_PASSWORD:-shop}` reference; `POSTGRES_USER`, `POSTGRES_DB`, `KAFKA_CFG_*` are gone).
 - umask 077 is applied while the data dir, key and SQLite files are created, then restored, so services started by DevTakeoff keep the user's umask; the 0700 data dir protects files created later.
 - `/download/*` returns 429 `RATE_LIMITED` after 10 requests per IP (first `X-Forwarded-For` entry) in 10 minutes, hosted mode only.
+
+## Team mode: Google login, one private workspace per person (`DEVTAKEOFF_MODE=team`)
+
+For a shared deployment (Coditas Lab). Everyone signs in with their Coditas Google account and sees **only their own projects**. Execution stays disabled on the shared server (same as hosted); people run DevTakeoff on their laptop to start services.
+
+**Isolation model.** There is no `owner_id` column to forget in a query. Each person gets a separate *workspace*: own SQLite DB, own encryption key, own clone folder, own `service.Service`, all under `<data dir>/users/<hash of Google sub>/` (0700). The login session decides which workspace serves a request; ids in URLs only ever address that workspace's rows. A reserved `_public` workspace backs the unauthenticated routes (`/api/info`, `/download/*`, `/install.sh`) and never holds user data.
+
+### Configuration (team mode only)
+| Var | Default | Meaning |
+|---|---|---|
+| `DEVTAKEOFF_MODE` | | `team` |
+| `LAB_URL` | **required** | Public https base URL. OAuth redirect URI is `<LAB_URL>/auth/google/callback`. |
+| `DEVTAKEOFF_GOOGLE_CLIENT_ID` / `DEVTAKEOFF_GOOGLE_CLIENT_SECRET` | **required** | Google OAuth web client. Startup fails without them. |
+| `DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN` | `coditas.com` | Only verified accounts of this Google Workspace domain (`hd` claim and email suffix) may sign in. |
+| `DEVTAKEOFF_SESSION_SECRET` | random, kept in `<data dir>/session.key` | HMAC key for session cookies. |
+| `DEVTAKEOFF_SESSION_TTL` | `12h` | Session lifetime. |
+| `DEVTAKEOFF_GIT_HOSTS` | `github.com,gitlab.com` | Hosts projects may be cloned from (https only). |
+| `DEVTAKEOFF_MAX_PROJECTS` | `10` | Projects per person. |
+| `DEVTAKEOFF_TEAM_SECRETS` | `off` | `on` allows storing/revealing secret values (encrypted with the person's own key). Default: secrets are refused as in the public demo. |
+| `DEVTAKEOFF_DATA_DIR` | `~/.devtakeoff` | **Must be persistent storage** or everyone's projects vanish on each deploy. |
+
+### Auth routes (all outside `/api`, public)
+- `GET /auth/login` → 302 to Google (authorization-code flow with PKCE, `state`, `nonce`, `hd` hint). State lives in a signed, HttpOnly, 10-minute cookie `dt_oauth`.
+- `GET /auth/google/callback` → verifies state, exchanges the code, validates the ID token (iss, aud, exp, nonce, `email_verified`, `hd` and email domain), sets the signed session cookie `dt_session` (HttpOnly, SameSite=Lax, Secure on https) and 302s to `/`. On failure 302 to `/?auth_error=<denied|domain|expired|failed>`.
+- `POST /auth/logout` (needs `X-DevTakeoff: 1`) → 204, clears the cookie.
+- `GET /api/me` → `{ email, name, picture }` or 401 `UNAUTHENTICATED` (hint: "Sign in with your Coditas Google account."). 404 in other modes.
+- Every other `/api/*` route needs the session (401 otherwise). Same-origin cookies also authenticate SSE, so tickets aren't needed (`/api/sse-ticket` still works). Mutating requests need `X-DevTakeoff: 1` and, when an `Origin` header is sent, it must match the request host.
+
+### API additions
+- `AppInfo` gains `canClone: boolean`, `cloneHosts: string[]`, `secretsDisabled: boolean`, `maxProjects: number` (0 = unlimited); `mode` may be `"team"`. In team mode `executionEnabled` is false, `secretsDisabled` follows `DEVTAKEOFF_TEAM_SECRETS`.
+- `Project` gains `repo: { url: string; ref: string; syncedAt: string } | null` (set for cloned projects).
+- `POST /api/projects/clone` `{ url, ref?, name?, token? }` → 201 `Project`. `token` (a personal access token for private repos) is used for that one request and never stored or logged. Errors: 400 `INVALID_URL` / `GIT_HOST_NOT_ALLOWED`, 403 `PROJECT_LIMIT`, 409 `ALREADY_EXISTS`, 422 `CLONE_FAILED` (hint says why), 429 `CLONE_BUSY`, 503 `GIT_UNAVAILABLE`.
+- `POST /api/projects/{id}/sync` `{ token? }` → 200 `Project`: re-downloads the repo and re-analyzes. Same errors; 422 `NOT_A_CLONE` for projects without `repo`.
+- `POST /api/projects` (path import) → 403 `IMPORT_PATH_DISABLED` in team mode. `DELETE /api/projects/{id}` also deletes the clone folder.
+
+### Clone safety
+https only and host allow-list; no credentials in the URL; `git clone --depth 1` with an isolated environment (no system/global config, no prompts, no redirects, no hooks, `core.symlinks=false`); token passed through `GIT_CONFIG_*` env, not argv; 90 s timeout; size (200 MB) / file-count (20 000) caps enforced while cloning and after; symlinks removed; the history is dropped and only an empty `.git` marker stays (so the "env file is tracked" warnings keep working). DevTakeoff never executes anything from a cloned repo: analysis only parses files.

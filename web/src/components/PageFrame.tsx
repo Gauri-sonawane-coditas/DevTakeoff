@@ -40,7 +40,8 @@ export function PageFrame({ title, description, actions, badge, eyebrow, hero, c
   const { info, infoError } = useApp();
   return (
     <>
-      {info && !info.executionEnabled && (
+      {/* Team mode has no banner: each blocked control explains itself (see TEAM_REASON). */}
+      {info && !info.executionEnabled && info.mode !== 'team' && (
         <Banner
           tone="warning"
           action={

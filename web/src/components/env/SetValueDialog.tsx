@@ -50,7 +50,7 @@ export const LOCAL_VALUE_COPY = 'This saves a local value in DevTakeoff. Your pr
 
 export function SetValueDialog({ projectId, profile, name: preset, currentValue, secretDefault, exampleValue, currentSource, onClose, onSaved }: Props) {
   const toast = useToast();
-  const { secretsDisabled } = useApp();
+  const { secretsDisabled, info } = useApp();
   const [name, setName] = useState(preset ?? '');
   const [value, setValue] = useState(currentValue ?? '');
   const [secret, setSecret] = useState(secretDefault ?? (preset ? looksSecret(preset) : false));
@@ -135,7 +135,9 @@ export function SetValueDialog({ projectId, profile, name: preset, currentValue,
               {secretsDisabled ? (
                 hostedSecret && (
                   <Field data-invalid>
-                    <FieldError>This looks like a secret. Don't enter real secrets in the public demo; run DevTakeoff on your laptop instead.</FieldError>
+                    <FieldError>{info?.mode === 'team'
+                        ? "This looks like a secret. Secrets aren't stored on the shared server; run DevTakeoff on your laptop for those."
+                        : "This looks like a secret. Don't enter real secrets in the public demo; run DevTakeoff on your laptop instead."}</FieldError>
                   </Field>
                 )
               ) : (

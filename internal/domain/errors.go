@@ -14,6 +14,8 @@ var (
 	ErrRateLimited = errors.New("rate limited")
 	// ErrUnauthenticated means the local auth token is missing or wrong.
 	ErrUnauthenticated = errors.New("unauthenticated")
+	// ErrUnavailable means a dependency of the server (e.g. git) is missing (HTTP 503).
+	ErrUnavailable = errors.New("unavailable")
 )
 
 // Error is a typed application error carrying a stable code, a

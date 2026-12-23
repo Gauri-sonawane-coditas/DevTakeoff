@@ -12,6 +12,8 @@ import (
 const (
 	ModeLocal  = "local"
 	ModeHosted = "hosted"
+	// ModeTeam is a shared, login-protected deployment: one private workspace per person.
+	ModeTeam = "team"
 )
 
 // StackItem kinds.
@@ -143,6 +145,22 @@ type Project struct {
 	Stale           bool        `json:"stale"`
 	Stack           []StackItem `json:"stack"`
 	ActiveProfileID *int64      `json:"activeProfileId"`
+	// Repo is set for projects cloned from git (team mode).
+	Repo *RepoInfo `json:"repo"`
+}
+
+// RepoInfo records where a cloned project came from. It never holds credentials.
+type RepoInfo struct {
+	URL      string    `json:"url"`
+	Ref      string    `json:"ref"`
+	SyncedAt time.Time `json:"syncedAt"`
+}
+
+// UserInfo is the signed-in person (team mode).
+type UserInfo struct {
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+	Picture string `json:"picture"`
 }
 
 // ProjectSummary aggregates counts for the overview page.
@@ -386,6 +404,11 @@ type AppInfo struct {
 	ExecutionEnabled bool        `json:"executionEnabled"`
 	AllowedRoots     []string    `json:"allowedRoots"`
 	Install          InstallInfo `json:"install"`
+	// Team mode: projects are cloned from git instead of picked from disk.
+	CanClone        bool     `json:"canClone"`
+	CloneHosts      []string `json:"cloneHosts"`
+	SecretsDisabled bool     `json:"secretsDisabled"`
+	MaxProjects     int      `json:"maxProjects"`
 }
 
 // InstallInfo tells users how to install DevTakeoff on their own machine.

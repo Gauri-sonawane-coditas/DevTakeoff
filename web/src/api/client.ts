@@ -16,6 +16,7 @@ import type {
   Profile,
   ProfileDiff,
   ProfileVariable,
+  Me,
   Project,
   ProjectDetail,
   RequiredState,
@@ -73,6 +74,16 @@ export class ApiError extends Error {
   get isRateLimited(): boolean {
     return this.status === 429 || this.code === 'RATE_LIMITED';
   }
+
+  /** Team mode: the clone/sync host is not on the allow-list. */
+  get isGitHostNotAllowed(): boolean {
+    return this.code === 'GIT_HOST_NOT_ALLOWED';
+  }
+
+  /** Team mode: another clone is already running. */
+  get isCloneBusy(): boolean {
+    return this.code === 'CLONE_BUSY';
+  }
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -108,6 +119,18 @@ export function parseApiError(status: number, statusText: string, body: string):
   return new ApiError(status, `HTTP_${status}`, text || statusText || `Request failed (${status})`);
 }
 
+// ---- Session mode ----
+// Local mode authenticates with a bearer token and never sends cookies (other localhost
+// servers can set cookies on the same host). Team mode is the opposite: a server-side
+// session cookie (same-origin) and no bearer token. The app switches this on once
+// /api/info says mode === 'team'.
+let cookieSession = false;
+
+/** Team mode: authenticate with the same-origin session cookie instead of a bearer token. */
+export function setCookieSession(enabled: boolean): void {
+  cookieSession = enabled;
+}
+
 // ---- Session (local API auth, bearer token) ----
 // The token comes from the `#token=` link the server prints (see auth.ts). On 401
 // we forget it and the app shows the "open the link in your terminal" screen.
@@ -121,7 +144,7 @@ export function onUnauthenticated(fn: AuthListener): () => void {
 }
 
 function notifyUnauthenticated(err: ApiError): void {
-  clearToken();
+  if (!cookieSession) clearToken();
   authListeners.forEach((fn) => fn(err));
 }
 
@@ -153,7 +176,7 @@ export interface RequestOptions {
 
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { [CSRF_HEADER]: '1', Accept: 'application/json' };
-  const token = getToken();
+  const token = cookieSession ? null : getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   let body: string | undefined;
   if (opts.body !== undefined) {
@@ -167,8 +190,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
       headers,
       body,
       signal: opts.signal,
-      // Auth is the bearer header; never send cookies (other localhost servers can set them).
-      credentials: 'omit',
+      // Local: auth is the bearer header; never send cookies (other localhost servers can set them).
+      // Team: the session cookie, same origin only.
+      credentials: cookieSession ? 'same-origin' : 'omit',
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
@@ -200,9 +224,30 @@ function withOpt<T extends object>(body: T, opt: Record<string, string | number 
 }
 const enc = encodeURIComponent;
 
+export interface CloneInput {
+  url: string;
+  ref?: string;
+  name?: string;
+  /** Personal access token for private repos; used for this request only. */
+  token?: string;
+}
+
+/** Trim values and drop empty optional fields. */
+function cleanClone(b: CloneInput): CloneInput {
+  const out: CloneInput = { url: b.url.trim() };
+  if (b.ref?.trim()) out.ref = b.ref.trim();
+  if (b.name?.trim()) out.name = b.name.trim();
+  if (b.token) out.token = b.token;
+  return out;
+}
+
 export const api = {
   health: () => request<{ ok: boolean }>('/health'),
   info: () => request<AppInfo>('/api/info'),
+  /** Team mode: the signed-in person. 401 when there is no session. */
+  me: () => request<Me>('/api/me'),
+  /** Team mode: end the session. Not under /api. */
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
   browse: (path?: string) => request<BrowseResult>('/api/fs/browse', { query: { path } }),
   /** Opens the OS folder chooser on this computer; resolves with path "" if cancelled. */
   pickFolder: (path?: string) =>
@@ -212,6 +257,11 @@ export const api = {
   listProjects: () => request<Project[]>('/api/projects'),
   importProject: (path: string, name?: string) =>
     request<Project>('/api/projects', { method: 'POST', body: name ? { path, name } : { path } }),
+  /** Team mode: download a git repo into the person's workspace and analyze it. */
+  cloneProject: (body: CloneInput) => request<Project>('/api/projects/clone', { method: 'POST', body: cleanClone(body) }),
+  /** Team mode: re-download a cloned project and re-analyze it. */
+  syncProject: (id: number, body: { token?: string } = {}) =>
+    request<Project>(`${p(id)}/sync`, { method: 'POST', body: body.token ? { token: body.token } : {} }),
   getProject: (id: number) => request<ProjectDetail>(p(id)),
   deleteProject: (id: number) => request<void>(p(id), { method: 'DELETE' }),
   analyze: (id: number) => request<Project>(`${p(id)}/analyze`, { method: 'POST' }),

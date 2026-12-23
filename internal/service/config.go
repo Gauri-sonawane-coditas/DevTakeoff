@@ -233,7 +233,7 @@ func (s *Service) PutServiceOverride(ctx context.Context, projectID, profileID, 
 		if !varNameRe.MatchString(k) {
 			return o, domain.Invalid("invalid env override key "+k, "")
 		}
-		if s.Hosted() && domain.IsSecretName(k) {
+		if s.secretsOff() && domain.IsSecretName(k) {
 			return o, errSecretsDisabled()
 		}
 	}

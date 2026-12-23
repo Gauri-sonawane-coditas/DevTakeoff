@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RepoLine } from '../components/RepoSource';
 import {
   Badge,
   Button,
@@ -96,9 +97,7 @@ export function OverviewPage() {
       section="Overview"
       eyebrow="Project overview"
       description={
-        <>
-          <InlineCode>{detail.path}</InlineCode>
-        </>
+        detail.repo ? <RepoLine repo={detail.repo} /> : <InlineCode>{detail.path}</InlineCode>
       }
       actions={
         <Stack direction="row" gap={2} wrap>

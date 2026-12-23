@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { Card, CardContent, InlineCode, Page } from '@coditas-ai/sunset-ui';
+import { Card, CardContent, InlineCode, Page, PageState } from '@coditas-ai/sunset-ui';
 import { EmptyState } from './components/Feedback';
 import { AppProvider, useApp } from './state/app';
 import { Shell } from './components/Shell';
@@ -13,6 +13,7 @@ import { DependenciesPage } from './pages/DependenciesPage';
 import { LogsPage } from './pages/LogsPage';
 import { AnalysisPage } from './pages/AnalysisPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { LoginPage } from './pages/LoginPage';
 import { HowItWorksPage } from './pages/HowItWorksPage';
 import { HOW_IT_WORKS_PATH } from './lib/links';
 
@@ -39,9 +40,18 @@ export function AppRoutes() {
 
 const AUTH_DEFAULT_HINT = 'Open DevTakeoff from the link printed in your terminal.';
 
-/** Full-page notice when the API has no session: the user must use the terminal link. */
+/** Full-page notice when the API has no session: team mode shows the login page, local mode the terminal-link notice. */
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { authHint } = useApp();
+  const { authHint, loginRequired, checkingSession } = useApp();
+  // Team mode: sign in with Google instead of the terminal link.
+  if (loginRequired) return <LoginPage />;
+  if (checkingSession) {
+    return (
+      <Page padded width="narrow">
+        <PageState state="loading" title="Checking your session" />
+      </Page>
+    );
+  }
   if (!authHint) return <>{children}</>;
   return (
     <Page padded width="narrow">

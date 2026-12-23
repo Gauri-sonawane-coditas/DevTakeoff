@@ -388,6 +388,14 @@ export function HowItWorksPage() {
   useScrollToHash(info !== null);
   return (
     <PageFrame title="How it works" description="What DevTakeoff does, and how to run it on your own laptop." crumbs={[{ label: 'How it works' }]}>
+      {info?.mode === 'team' && (
+        <Alert variant="info">
+          <AlertTitle>This page describes DevTakeoff on your laptop</AlertTitle>
+          <AlertDescription>
+            You're on the shared team server: it analyzes your own projects, but it can't start services and may not store secret values. Install DevTakeoff on your laptop to run them.
+          </AlertDescription>
+        </Alert>
+      )}
       <Section id={SECTION_IDS.what}>
         <WhatItDoes />
       </Section>

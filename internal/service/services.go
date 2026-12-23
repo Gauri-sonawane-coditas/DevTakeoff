@@ -135,7 +135,7 @@ func (s *Service) applyServiceInput(p domain.Project, sv *domain.Service, in Ser
 			if !varNameRe.MatchString(k) {
 				return domain.Invalid("invalid env key "+k, "")
 			}
-			if s.Hosted() && domain.IsSecretName(k) {
+			if s.secretsOff() && domain.IsSecretName(k) {
 				return errSecretsDisabled()
 			}
 			sv.Env[k] = v

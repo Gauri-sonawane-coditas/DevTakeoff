@@ -35,8 +35,12 @@ type PickFolderResult struct {
 // It is only meaningful when the browser and the server share a desktop, so
 // callers must restrict it to local, same-machine requests.
 func (s *Service) PickFolder(ctx context.Context, start string) (PickFolderResult, error) {
-	if s.Hosted() {
+	if s.Demo() {
 		return PickFolderResult{}, errReadOnly()
+	}
+	if s.Hosted() {
+		return PickFolderResult{}, domain.NewError(domain.ErrForbidden, "PICKER_UNAVAILABLE",
+			"The folder chooser only works when DevTakeoff runs on your own computer", "Use a git URL (team server) or run DevTakeoff locally.")
 	}
 	pick := s.opts.PickFolder
 	if pick == nil {

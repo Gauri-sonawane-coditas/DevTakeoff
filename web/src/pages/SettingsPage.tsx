@@ -25,6 +25,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   PageState,
+  RelativeTime,
   Stack,
   Switch,
   Text,
@@ -39,6 +40,7 @@ import { useResource } from '../hooks/useResource';
 import { ProjectFrame } from '../components/ProjectLayout';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorAlert } from '../components/Feedback';
+import { shortRepoUrl, SyncDialog } from '../components/RepoSource';
 
 function SwitchField({ id, title, description, checked, onChange }: { id: string; title: string; description: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -55,7 +57,7 @@ function SwitchField({ id, title, description, checked, onChange }: { id: string
 }
 
 export function SettingsPage() {
-  const { projectId, detail } = useProject();
+  const { projectId, detail, reloadDetail, reloadServices, reloadProfiles, reloadEffective } = useProject();
   const { info, reloadProjects } = useApp();
   const readOnly = useReadOnlyGuard();
   const toast = useToast();
@@ -65,6 +67,9 @@ export function SettingsPage() {
   const [form, setForm] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const team = info?.mode === 'team';
+  const repo = detail?.repo ?? null;
 
   useEffect(() => {
     if (res.data) setForm(res.data);
@@ -154,27 +159,61 @@ export function SettingsPage() {
               <CardContent>
                 <DescriptionList>
                   <DescriptionItem label="Mode">
-                    {info ? <Badge variant={info.mode === 'hosted' ? 'warning' : 'success'}>{info.mode === 'hosted' ? 'Hosted demo' : 'Local'}</Badge> : '…'}
-                  </DescriptionItem>
-                  <DescriptionItem label="Version">{info?.version ?? '…'}</DescriptionItem>
-                  <DescriptionItem label="Runs services">{info ? (info.executionEnabled ? 'Yes' : 'No (hosted demo)') : '…'}</DescriptionItem>
-                  <DescriptionItem label="Allowed folders" muted={!info?.allowedRoots.length}>
-                    {info?.allowedRoots.length ? (
-                      <Stack gap={1}>
-                        {info.allowedRoots.map((r) => (
-                          <InlineCode key={r}>{r}</InlineCode>
-                        ))}
-                      </Stack>
+                    {info ? (
+                      <Badge variant={info.mode === 'hosted' ? 'warning' : 'success'}>
+                        {info.mode === 'hosted' ? 'Hosted demo' : info.mode === 'team' ? 'Team (shared server)' : 'Local'}
+                      </Badge>
                     ) : (
-                      'Any folder'
+                      '…'
                     )}
                   </DescriptionItem>
-                  <DescriptionItem label="Project path">
-                    <InlineCode>{detail?.path ?? '…'}</InlineCode>
-                  </DescriptionItem>
+                  <DescriptionItem label="Version">{info?.version ?? '…'}</DescriptionItem>
+                  <DescriptionItem label="Runs services">{info ? (info.executionEnabled ? 'Yes' : team ? 'No (shared server)' : 'No (hosted demo)') : '…'}</DescriptionItem>
+                  {!team && (
+                    <DescriptionItem label="Allowed folders" muted={!info?.allowedRoots.length}>
+                      {info?.allowedRoots.length ? (
+                        <Stack gap={1}>
+                          {info.allowedRoots.map((r) => (
+                            <InlineCode key={r}>{r}</InlineCode>
+                          ))}
+                        </Stack>
+                      ) : (
+                        'Any folder'
+                      )}
+                    </DescriptionItem>
+                  )}
+                  {!team && (
+                    <DescriptionItem label="Project path">
+                      <InlineCode>{detail?.path ?? '…'}</InlineCode>
+                    </DescriptionItem>
+                  )}
                 </DescriptionList>
               </CardContent>
             </Card>
+            {repo && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Source</CardTitle>
+                  <CardDescription>This project is a downloaded copy of a Git repository.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <DescriptionList>
+                    <DescriptionItem label="Repository">
+                      <InlineCode>{shortRepoUrl(repo.url)}</InlineCode>
+                    </DescriptionItem>
+                    <DescriptionItem label="Branch or tag">{repo.ref || 'Default branch'}</DescriptionItem>
+                    <DescriptionItem label="Last synced">
+                      <RelativeTime date={repo.syncedAt} />
+                    </DescriptionItem>
+                  </DescriptionList>
+                </CardContent>
+                <CardFooter>
+                  <GuardedButton variant="secondary" disabledReason={readOnly} onClick={() => setSyncing(true)}>
+                    Sync from git
+                  </GuardedButton>
+                </CardFooter>
+              </Card>
+            )}
             {info?.mode === 'local' && (
               <Card>
                 <CardHeader>
@@ -194,7 +233,11 @@ export function SettingsPage() {
             <Card tone="destructive">
               <CardHeader>
                 <CardTitle>Remove project</CardTitle>
-                <CardDescription>Removes this project from DevTakeoff: its environments, stored values and settings. Your project files are not deleted or changed.</CardDescription>
+                <CardDescription>
+                  {team
+                    ? 'Removes this project from DevTakeoff: its environments, stored values and settings. It also deletes the downloaded copy of the code on the server; your repository itself is not touched.'
+                    : 'Removes this project from DevTakeoff: its environments, stored values and settings. Your project files are not deleted or changed.'}
+                </CardDescription>
               </CardHeader>
               <CardFooter>
                 <GuardedButton variant="outline-destructive" disabledReason={readOnly} onClick={() => setRemoving(true)}>
@@ -216,10 +259,21 @@ export function SettingsPage() {
           }}
         />
       )}
+      {syncing && repo && detail && (
+        <SyncDialog
+          project={{ id: projectId, name: detail.name, repo }}
+          onClose={() => setSyncing(false)}
+          onSynced={() => Promise.all([reloadDetail(), reloadServices(), reloadProfiles(), reloadEffective()])}
+        />
+      )}
       {removing && !readOnly && (
         <ConfirmDialog
           title={`Remove ${detail?.name ?? 'this project'} from DevTakeoff?`}
-          description="DevTakeoff forgets this project and everything it stored for it. Files on disk stay exactly as they are; you can import the folder again later."
+          description={
+            team
+              ? 'DevTakeoff forgets this project and everything it stored for it, and deletes the downloaded copy of the code. Your repository is not touched; you can add it again later.'
+              : 'DevTakeoff forgets this project and everything it stored for it. Files on disk stay exactly as they are; you can import the folder again later.'
+          }
           danger
           confirmLabel="Remove"
           onClose={() => setRemoving(false)}

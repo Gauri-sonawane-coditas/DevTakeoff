@@ -43,6 +43,8 @@ import { DirectoryBrowser } from '../components/DirectoryBrowser';
 import { EmptyState, ErrorAlert } from '../components/Feedback';
 import { PageFrame } from '../components/PageFrame';
 import { HOW_IT_WORKS_PATH } from '../lib/links';
+import { CloneProjectDialog } from '../components/CloneProjectDialog';
+import { RepoLine } from '../components/RepoSource';
 
 const STEPS = ['Scan files', 'Detect stack', 'Find variables', 'Build inventory'];
 
@@ -168,31 +170,37 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function ProjectsPage() {
-  const { projects, projectsError, reloadProjects } = useApp();
+  const { projects, projectsError, reloadProjects, info } = useApp();
   const readOnly = useReadOnlyGuard();
+  const team = info?.mode === 'team';
+  const max = info?.maxProjects ?? 0;
+  // Team mode: the per-person project limit disables "Add project" with the reason.
+  const atLimit = team && max > 0 && (projects?.length ?? 0) >= max;
+  const addBlocked = readOnly ?? (atLimit ? `You've reached your limit of ${max} projects. Remove one to add another.` : undefined);
+  const addLabel = team ? 'Add project' : 'Import project';
   const [params, setParams] = useSearchParams();
   const [importing, setImporting] = useState(params.get('import') === '1');
 
   useEffect(() => {
     if (params.get('import') === '1') {
-      setImporting(!readOnly);
+      setImporting(!addBlocked);
       setParams({}, { replace: true });
     }
-  }, [params, setParams, readOnly]);
+  }, [params, setParams, addBlocked]);
   // The hosted demo is read-only: never leave the import dialog open there.
-  const showImport = importing && !readOnly;
+  const showImport = importing && !addBlocked;
   const staleCount = projects?.filter((p) => p.stale).length ?? 0;
   const techCount = new Set((projects ?? []).flatMap((p) => p.stack.map((s) => s.name))).size;
 
   return (
     <PageFrame
       title="Projects"
-      eyebrow="Local dev environments"
+      eyebrow={team ? 'Your projects' : 'Local dev environments'}
       description="From codebase to running application, faster."
       hero={
         projects && projects.length > 0 ? (
           <StatCardRow minTileWidth={250}>
-            <StatCard icon={<RocketLaunchIcon weight="duotone" />} value={projects.length} label="Projects" description="Imported on this machine" />
+            <StatCard icon={<RocketLaunchIcon weight="duotone" />} value={projects.length} label="Projects" description={team ? 'In your private workspace' : 'Imported on this machine'} />
             <StatCard icon={<StackIcon weight="duotone" />} value={techCount} label="Technologies" description="Detected across projects" />
             <StatCard
               icon={<FileMagnifyingGlassIcon weight="duotone" />}
@@ -205,9 +213,16 @@ export function ProjectsPage() {
         ) : undefined
       }
       actions={
-        <GuardedButton disabledReason={readOnly} onClick={() => setImporting(true)}>
-          Import project
-        </GuardedButton>
+        <Stack direction="row" gap={3} align="center">
+          {team && max > 0 && projects && (
+            <Text size="sm" tone="muted">
+              {projects.length} of {max} projects
+            </Text>
+          )}
+          <GuardedButton disabledReason={addBlocked} onClick={() => setImporting(true)}>
+            {addLabel}
+          </GuardedButton>
+        </Stack>
       }
     >
       {projectsError && <ErrorAlert message={projectsError} onRetry={reloadProjects} />}
@@ -218,11 +233,11 @@ export function ProjectsPage() {
           <CardContent>
             <EmptyState
               illustration="first-run"
-              title="Import your first project"
+              title={team ? 'Add your first project' : 'Import your first project'}
               action={
                 <Stack direction="row" gap={2} justify="center" wrap>
-                  <GuardedButton disabledReason={readOnly} onClick={() => setImporting(true)}>
-                    Import project
+                  <GuardedButton disabledReason={addBlocked} onClick={() => setImporting(true)}>
+                    {addLabel}
                   </GuardedButton>
                   <Button variant="secondary" href={HOW_IT_WORKS_PATH}>
                     How it works
@@ -230,7 +245,9 @@ export function ProjectsPage() {
                 </Stack>
               }
             >
-              Point DevTakeoff at a project folder. It finds the stack, services and environment variables, so you can launch everything from here.
+              {team
+                ? 'Paste a Git repository link. DevTakeoff downloads a copy into your private workspace and finds the stack, services and environment variables. Only you can see your projects.'
+                : 'Point DevTakeoff at a project folder. It finds the stack, services and environment variables, so you can launch everything from here.'}
             </EmptyState>
           </CardContent>
         </Card>
@@ -245,9 +262,13 @@ export function ProjectsPage() {
                       {p.name}
                     </CardTitle>
                     <CardDescription>
-                      <Text size="sm" tone="muted" truncate>
-                        {p.path}
-                      </Text>
+                      {p.repo ? (
+                        <RepoLine repo={p.repo} />
+                      ) : team ? null : (
+                        <Text size="sm" tone="muted" truncate>
+                          {p.path}
+                        </Text>
+                      )}
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -271,7 +292,7 @@ export function ProjectsPage() {
           </Grid>
         </Section>
       )}
-      {showImport && <ImportDialog onClose={() => setImporting(false)} />}
+      {showImport && (team ? <CloneProjectDialog onClose={() => setImporting(false)} /> : <ImportDialog onClose={() => setImporting(false)} />)}
     </PageFrame>
   );
 }

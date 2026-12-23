@@ -176,7 +176,7 @@ func (s *Service) ResolvedVariables(ctx context.Context, projectID, profileID in
 
 // RevealResolved returns a resolved plaintext value from any source (local mode only).
 func (s *Service) RevealResolved(ctx context.Context, projectID, profileID int64, name string) (string, error) {
-	if s.Hosted() {
+	if s.secretsOff() {
 		return "", errSecretsDisabled()
 	}
 	p, pr, err := s.projectProfile(ctx, projectID, profileID)
