@@ -1,13 +1,13 @@
 import { Fragment, type ReactNode } from 'react';
 import {
   Badge,
+  Banner,
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-  Button,
   Page,
   PageHeader,
   Stack,
