@@ -16,6 +16,7 @@ const teamInfo = (over: Record<string, unknown> = {}) => ({
   executionEnabled: false,
   allowedRoots: [],
   canClone: true,
+  canUpload: true,
   cloneHosts: ['github.com', 'gitlab.com'],
   secretsDisabled: true,
   maxProjects: 10,
@@ -211,13 +212,19 @@ describe('team mode guards', () => {
 describe('add project by cloning', () => {
   const user = () => userEvent.setup();
 
+  /** "Add project" asks where to read from; these tests take the git route. */
+  const openGitDialog = async () => {
+    await user().click(screen.getByRole('button', { name: 'Add project' }));
+    await user().click(await screen.findByRole('button', { name: 'Download from git' }));
+    return screen.findByRole('dialog', { name: 'Add project from git' });
+  };
+
   it('clones a repository and opens the project', async () => {
     const fetchMock = installFakes([INFO, ME, [/\/api\/projects\/clone$/, { ...PROJECT, name: 'cloned-repo' }]]);
     renderAt('/');
     await screen.findAllByText('sample-shop');
     expect(screen.getByText('1 of 10 projects')).toBeInTheDocument();
-    await user().click(screen.getByRole('button', { name: 'Add project' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add project from git' });
+    const dialog = await openGitDialog();
     expect(within(dialog).getByText(/github\.com, gitlab\.com/)).toBeInTheDocument();
     expect(within(dialog).getByText('Only needed for private repositories. Used once to download the code — never stored.')).toBeInTheDocument();
     const token = within(dialog).getByLabelText('Access token (optional)');
@@ -247,8 +254,7 @@ describe('add project by cloning', () => {
     installFakes([INFO, ME, [/\/api\/projects\/clone$/, respond(status as number, { error: { code, message: 'raw server text', hint: 'Repository not found or the token cannot read it.' } })]]);
     renderAt('/');
     await screen.findAllByText('sample-shop');
-    await user().click(screen.getByRole('button', { name: 'Add project' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add project from git' });
+    const dialog = await openGitDialog();
     await user().type(within(dialog).getByLabelText('Repository URL'), 'https://github.com/x/y');
     await user().click(within(dialog).getByRole('button', { name: 'Add and analyze' }));
     expect(await within(dialog).findByText(message as string)).toBeInTheDocument();
@@ -266,8 +272,7 @@ describe('add project by cloning', () => {
     );
     renderAt('/');
     await screen.findAllByText('sample-shop');
-    await user().click(screen.getByRole('button', { name: 'Add project' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add project from git' });
+    const dialog = await openGitDialog();
     await user().type(within(dialog).getByLabelText('Repository URL'), 'https://github.com/x/y');
     await user().click(within(dialog).getByRole('button', { name: 'Add and analyze' }));
     expect(await within(dialog).findByText('Downloading and analyzing…')).toBeInTheDocument();
@@ -333,5 +338,125 @@ describe('cloned projects', () => {
     renderAt('/p/1/settings');
     await screen.findByText('Team (shared server)');
     expect(screen.queryByRole('button', { name: 'Sync from git' })).not.toBeInTheDocument();
+  });
+});
+
+describe('add project by scanning a folder on this computer', () => {
+  const user = () => userEvent.setup();
+  const file = (rel: string, content: string) => {
+    const f = new File([content], rel.split('/').pop()!);
+    Object.defineProperty(f, 'webkitRelativePath', { value: rel });
+    return f;
+  };
+  const SHOP = () => [
+    file('my-shop/go.mod', 'module example.com/shop\n'),
+    file('my-shop/cmd/api/main.go', 'package main\n'),
+    file('my-shop/.env', 'API_PORT=8081\nDB_PASSWORD=hunter2-very-secret\n'),
+    file('my-shop/.env.uat', 'API_TOKEN=uat-token-secret\n'),
+    file('my-shop/node_modules/x/package.json', '{}'),
+    file('my-shop/docs/logo.png', 'png'),
+  ];
+  const UPLOADED = { ...PROJECT, id: 2, name: 'my-shop', repo: null, upload: { folder: 'my-shop', scannedAt: '2026-01-03T00:00:00Z' } };
+
+  const openScanDialog = async () => {
+    await user().click(await screen.findByRole('button', { name: 'Add project' }));
+    expect(await screen.findByText(/Recommended\. Finds your \.env files even if you never pushed them to git/)).toBeInTheDocument();
+    await user().click(screen.getByRole('button', { name: 'Scan a folder on my computer' }));
+    return screen.findByRole('dialog', { name: 'Scan a folder on my computer' });
+  };
+
+  it('reads the folder, removes secrets in the browser and uploads only project files', async () => {
+    const fetchMock = installFakes([INFO, ME, [/\/api\/projects\/upload$/, UPLOADED]]);
+    renderAt('/');
+    await screen.findAllByText('sample-shop');
+    const dialog = await openScanDialog();
+    expect(within(dialog).getByRole('button', { name: 'Add and analyze' })).toBeDisabled();
+
+    await user().upload(within(dialog).getByTestId('folder-input'), SHOP());
+    expect(await within(dialog).findByText('Found 4 files to analyze (1 Go source).')).toBeInTheDocument();
+    expect(within(dialog).getByText('.env, .env.uat')).toBeInTheDocument();
+    expect(within(dialog).getByText(/2 secret values \(passwords, tokens, keys\) removed in your browser — they never leave your computer/)).toBeInTheDocument();
+    await user().click(within(dialog).getByRole('button', { name: 'Add and analyze' }));
+
+    await waitFor(() => expect(calls(fetchMock, (u) => u.endsWith('/api/projects/upload'))).toHaveLength(1));
+    const [, init] = calls(fetchMock, (u) => u.endsWith('/api/projects/upload'))[0];
+    expect(init!.method).toBe('POST');
+    const body = JSON.parse(String(init!.body)) as { folder: string; files: { path: string; content: string }[] };
+    expect(body.folder).toBe('my-shop');
+    expect(body.files.map((f) => f.path).sort()).toEqual(['.env', '.env.uat', 'cmd/api/main.go', 'go.mod']);
+    expect(String(init!.body)).not.toContain('hunter2-very-secret');
+    expect(String(init!.body)).not.toContain('uat-token-secret');
+    expect(body.files.find((f) => f.path === '.env')!.content).toBe('API_PORT=8081\nDB_PASSWORD=\n');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Scan a folder on my computer' })).not.toBeInTheDocument());
+  });
+
+  it('sends values as they are when the admins allow secrets', async () => {
+    const fetchMock = installFakes([[/\/api\/info$/, teamInfo({ secretsDisabled: false })], ME, [/\/api\/projects\/upload$/, UPLOADED]]);
+    renderAt('/');
+    await screen.findAllByText('sample-shop');
+    const dialog = await openScanDialog();
+    await user().upload(within(dialog).getByTestId('folder-input'), SHOP());
+    expect(await within(dialog).findByText(/Your admins allow secrets on this server, so values are sent as they are/)).toBeInTheDocument();
+    await user().click(within(dialog).getByRole('button', { name: 'Add and analyze' }));
+    await waitFor(() => expect(calls(fetchMock, (u) => u.endsWith('/api/projects/upload'))).toHaveLength(1));
+    expect(String(calls(fetchMock, (u) => u.endsWith('/api/projects/upload'))[0][1]!.body)).toContain('hunter2-very-secret');
+  });
+
+  it('says so when the folder has nothing to scan', async () => {
+    const fetchMock = installFakes([INFO, ME]);
+    renderAt('/');
+    await screen.findAllByText('sample-shop');
+    const dialog = await openScanDialog();
+    await user().upload(within(dialog).getByTestId('folder-input'), [file('docs/readme.md', '# hi')]);
+    expect(await within(dialog).findByText('No project files were found in that folder.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Add and analyze' })).toBeDisabled();
+    expect(calls(fetchMock, (u) => u.endsWith('/api/projects/upload'))).toHaveLength(0);
+  });
+
+  it.each([
+    ['ALREADY_EXISTS', 409, 'You already added a folder with this name.', 'Open it from your projects and use "Scan folder again" to update it.'],
+    ['PROJECT_LIMIT', 403, "You've reached your limit (10 projects).", 'Remove a project you no longer need, then try again.'],
+    ['UPLOAD_BUSY', 429, 'Another scan is already running.', 'Wait a minute, then try again.'],
+  ])('explains %s', async (code, status, message, hint) => {
+    installFakes([INFO, ME, [/\/api\/projects\/upload$/, respond(status as number, { error: { code, message: 'raw server text' } })]]);
+    renderAt('/');
+    await screen.findAllByText('sample-shop');
+    const dialog = await openScanDialog();
+    await user().upload(within(dialog).getByTestId('folder-input'), SHOP());
+    await user().click(await within(dialog).findByRole('button', { name: 'Add and analyze' }));
+    expect(await within(dialog).findByText(message as string)).toBeInTheDocument();
+    expect(within(dialog).getByText(hint as string)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Add and analyze' })).toBeEnabled();
+  });
+
+  it('shows the scanned folder on the project card and scans it again from settings', async () => {
+    const detail = { ...DETAIL, id: 2, name: 'my-shop', repo: null, upload: UPLOADED.upload };
+    const fetchMock = installFakes([INFO, ME, [/\/api\/projects$/, [UPLOADED]], [/\/api\/projects\/2$/, detail], [/\/api\/projects\/2\/rescan$/, UPLOADED]]);
+    const view = renderAt('/');
+    expect(await screen.findByText(/my-shop · scanned from your computer/)).toBeInTheDocument();
+    expect(screen.queryByText('/srv/users/x/sample-shop')).not.toBeInTheDocument();
+    view.unmount();
+
+    renderAt('/p/2/settings');
+    expect(await screen.findByText(/This project is a copy of a folder on your computer/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync from git' })).not.toBeInTheDocument();
+    await user().click(await screen.findByRole('button', { name: 'Scan folder again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Scan folder again' });
+    expect(within(dialog).queryByLabelText('Display name (optional)')).not.toBeInTheDocument();
+    await user().upload(within(dialog).getByTestId('folder-input'), SHOP());
+    await user().click(await within(dialog).findByRole('button', { name: 'Replace and analyze' }));
+    await waitFor(() => expect(calls(fetchMock, (u) => u.endsWith('/api/projects/2/rescan'))).toHaveLength(1));
+    const [, init] = calls(fetchMock, (u) => u.endsWith('/api/projects/2/rescan'))[0];
+    expect(init!.method).toBe('POST');
+    expect(String(init!.body)).not.toContain('hunter2-very-secret');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Scan folder again' })).not.toBeInTheDocument());
+  });
+
+  it('goes straight to git on a server that cannot scan folders', async () => {
+    installFakes([[/\/api\/info$/, teamInfo({ canUpload: false })], ME]);
+    renderAt('/');
+    await screen.findAllByText('sample-shop');
+    await user().click(screen.getByRole('button', { name: 'Add project' }));
+    expect(await screen.findByRole('dialog', { name: 'Add project from git' })).toBeInTheDocument();
   });
 });

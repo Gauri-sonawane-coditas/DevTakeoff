@@ -190,6 +190,7 @@ func (s *Service) InfoFor(requestBaseURL string) domain.AppInfo {
 	}
 	info := domain.AppInfo{Mode: s.opts.Mode, Version: s.opts.Version, ExecutionEnabled: !s.Hosted(), AllowedRoots: roots,
 		Install: s.installInfo(requestBaseURL), CloneHosts: []string{}, SecretsDisabled: s.secretsOff(), MaxProjects: s.opts.MaxProjects}
+	info.CanUpload = s.Team()
 	if s.Team() && s.opts.Cloner != nil {
 		info.CanClone = true
 		info.CloneHosts = s.opts.Cloner.Hosts()

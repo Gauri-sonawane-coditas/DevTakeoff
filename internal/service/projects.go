@@ -37,7 +37,7 @@ func (s *Service) ImportProject(ctx context.Context, in ImportInput) (domain.Pro
 	}
 	if s.Team() {
 		return domain.Project{}, domain.NewError(domain.ErrForbidden, "IMPORT_PATH_DISABLED",
-			"The team server can't read folders from your computer", "Add the project from its git repository instead.")
+			"The team server can't read folders from your computer", "Use \"Scan a folder on my computer\" (or add it from git) instead.")
 	}
 	return s.importProject(ctx, in)
 }
@@ -281,7 +281,7 @@ func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 	if err := s.store.DeleteProject(ctx, id); err != nil {
 		return err
 	}
-	if p.Repo != nil {
+	if p.Repo != nil || p.Upload != nil {
 		s.removeClone(p.Path)
 	}
 	return nil

@@ -198,7 +198,7 @@ func conflict(err error, msg string) error {
 
 // ---- projects --------------------------------------------------------------
 
-const projectCols = `id, name, path, created_at, analyzed_at, stale, stack_json, active_profile_id, repo_url, repo_ref, synced_at`
+const projectCols = `id, name, path, created_at, analyzed_at, stale, stack_json, active_profile_id, repo_url, repo_ref, synced_at, upload_folder, uploaded_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -209,14 +209,21 @@ func scanProject(r scanner) (domain.Project, error) {
 	var stack string
 	var active sql.NullInt64
 	var repoURL, repoRef string
-	var synced sql.NullString
-	if err := r.Scan(&p.ID, &p.Name, &p.Path, &created, &analyzed, &p.Stale, &stack, &active, &repoURL, &repoRef, &synced); err != nil {
+	var synced, uploadedAt sql.NullString
+	var uploadFolder string
+	if err := r.Scan(&p.ID, &p.Name, &p.Path, &created, &analyzed, &p.Stale, &stack, &active, &repoURL, &repoRef, &synced, &uploadFolder, &uploadedAt); err != nil {
 		return p, err
 	}
 	if repoURL != "" {
 		p.Repo = &domain.RepoInfo{URL: repoURL, Ref: repoRef}
 		if t := parseTimePtr(synced); t != nil {
 			p.Repo.SyncedAt = *t
+		}
+	}
+	if uploadFolder != "" {
+		p.Upload = &domain.UploadInfo{Folder: uploadFolder}
+		if t := parseTimePtr(uploadedAt); t != nil {
+			p.Upload.ScannedAt = *t
 		}
 	}
 	p.CreatedAt = parseTime(created)
@@ -236,8 +243,9 @@ func (s *SQLite) CreateProject(ctx context.Context, p *domain.Project) error {
 		p.CreatedAt = time.Now().UTC()
 	}
 	repoURL, repoRef, synced := repoCols(p.Repo)
-	res, err := s.db.ExecContext(ctx, `INSERT INTO projects(name, path, created_at, stack_json, repo_url, repo_ref, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		p.Name, p.Path, fmtTime(p.CreatedAt), mustJSON(nonNilStack(p.Stack)), repoURL, repoRef, synced)
+	upFolder, upAt := uploadCols(p.Upload)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO projects(name, path, created_at, stack_json, repo_url, repo_ref, synced_at, upload_folder, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.Name, p.Path, fmtTime(p.CreatedAt), mustJSON(nonNilStack(p.Stack)), repoURL, repoRef, synced, upFolder, upAt)
 	if err != nil {
 		return conflict(err, "a project with this path is already imported")
 	}
@@ -289,8 +297,9 @@ func (s *SQLite) UpdateProject(ctx context.Context, p domain.Project) error {
 		active = *p.ActiveProfileID
 	}
 	repoURL, repoRef, synced := repoCols(p.Repo)
-	res, err := s.db.ExecContext(ctx, `UPDATE projects SET name = ?, analyzed_at = ?, stale = ?, stack_json = ?, active_profile_id = ?, repo_url = ?, repo_ref = ?, synced_at = ? WHERE id = ?`,
-		p.Name, nullTime(p.AnalyzedAt), b2i(p.Stale), mustJSON(nonNilStack(p.Stack)), active, repoURL, repoRef, synced, p.ID)
+	upFolder, upAt := uploadCols(p.Upload)
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET name = ?, analyzed_at = ?, stale = ?, stack_json = ?, active_profile_id = ?, repo_url = ?, repo_ref = ?, synced_at = ?, upload_folder = ?, uploaded_at = ? WHERE id = ?`,
+		p.Name, nullTime(p.AnalyzedAt), b2i(p.Stale), mustJSON(nonNilStack(p.Stack)), active, repoURL, repoRef, synced, upFolder, upAt, p.ID)
 	return affected(res, err, "project")
 }
 
@@ -303,6 +312,17 @@ func repoCols(r *domain.RepoInfo) (url, ref string, synced any) {
 		return r.URL, r.Ref, nil
 	}
 	return r.URL, r.Ref, fmtTime(r.SyncedAt)
+}
+
+// uploadCols flattens UploadInfo into its columns (empty folder = not a local scan).
+func uploadCols(u *domain.UploadInfo) (folder string, at any) {
+	if u == nil {
+		return "", nil
+	}
+	if u.ScannedAt.IsZero() {
+		return u.Folder, nil
+	}
+	return u.Folder, fmtTime(u.ScannedAt)
 }
 
 func affected(res sql.Result, err error, entity string) error {

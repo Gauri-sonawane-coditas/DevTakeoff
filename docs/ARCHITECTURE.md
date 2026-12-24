@@ -26,6 +26,7 @@ internal/resolve/              pure value resolution (shell < linked files < loc
 internal/auth/                 team mode: Google OIDC sign-in (PKCE), stateless signed session cookies
 internal/workspace/            team mode: per-person workspace (folder + DB + key + Service), idle eviction
 internal/gitclone/             team mode: validated, sandboxed `git clone` (host allow-list, limits, sanitizing)
+internal/redact/               removes secret values from config files (dotenv/YAML/JSON/TOML) before they are stored (team mode local scans)
 internal/release/              release dir (SHA256SUMS allow-list, safe open) + embedded install.sh / install.ps1 templates
 web/                           React + TypeScript + Vite dashboard -> built into web/dist
 web/embed.go (package `web`)  //go:embed all:dist  (served at / with SPA fallback)
@@ -364,3 +365,13 @@ For a shared deployment (Coditas Lab). Everyone signs in with their Coditas Goog
 
 ### Clone safety
 https only and host allow-list; no credentials in the URL; `git clone --depth 1` with an isolated environment (no system/global config, no prompts, no redirects, no hooks, `core.symlinks=false`); token passed through `GIT_CONFIG_*` env, not argv; 90 s timeout; size (200 MB) / file-count (20 000) caps enforced while cloning and after; symlinks removed; the history is dropped and only an empty `.git` marker stays (so the "env file is tracked" warnings keep working). DevTakeoff never executes anything from a cloned repo: analysis only parses files.
+
+### Scan a folder on the person's own computer (team mode)
+
+The team server can't see anyone's disk, and env files are often never pushed to git, so a clone misses them. The browser reads the folder instead (File System Access API, or `<input webkitdirectory>` as a fallback) and sends only the files the analyzer reads: `go.mod`, `*.go`, config files (`configfiles.Format`: `.env*`, `*.env`, YAML, JSON, TOML, docker-compose) and `.gitignore`. Directories skipped by `analyzer.SkipDir` (`node_modules`, `vendor`, `dist`, `build`, … and every dot-directory) are never read. Secret values are removed **in the browser first** (`web/src/lib/redact.ts`) and again on the server (`internal/redact`, authoritative) unless `DEVTAKEOFF_TEAM_SECRETS=on`. Go source is stored as sent.
+
+- `AppInfo.canUpload` (true in team mode). `Project.upload: { folder: string, scannedAt: string } | null` (folder name only, never a path); migration `0005` adds `upload_folder`, `uploaded_at`.
+- `POST /api/projects/upload` `{ folder, name?, files: { path, content }[] }` → 201 `Project`. `POST /api/projects/{id}/rescan` same body → 200 `Project` (replaces the files only after the new copy is complete; environments, values and settings are kept; 422 `NOT_A_LOCAL_SCAN` for other projects). Body limit 14 MiB.
+- Limits: 3000 files, 1 MiB per file, 8 MiB in total (`service.UploadMax*`). Errors: 400 `INVALID_UPLOAD` (any path that is absolute, contains `..`, `\`, NUL, an empty segment or a `.git` segment, or is sent twice: the whole request is refused, nothing is written), 400 `UPLOAD_TOO_LARGE`, 422 `NOTHING_TO_SCAN`, 403 `PROJECT_LIMIT`, 409 `ALREADY_EXISTS` (same folder name), 429 `UPLOAD_BUSY` (one clone/sync/scan at a time per person), 403 `UPLOAD_UNAVAILABLE` outside team mode.
+- Files are written 0600 under the person's `repos/` folder with the same empty `.git` marker a clone has, so "this value is committed to git" warnings use the `.gitignore` that was sent. Deleting the project deletes the copy.
+- Dashboard: "Add project" asks "Scan a folder on my computer" (recommended) or "Download from git"; the settings page has **Scan folder again**.

@@ -122,6 +122,15 @@ const URLPasswordMask = "••••"
 
 var urlPasswordRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^:/@\s]*:)[^@\s/]+@`)
 
+// StripURLPasswords removes the password of URLs (scheme://user:password@host
+// becomes scheme://user:@host), for text that is stored without secrets.
+func StripURLPasswords(s string) string {
+	if !strings.Contains(s, "://") || !strings.Contains(s, "@") {
+		return s
+	}
+	return urlPasswordRe.ReplaceAllString(s, "${1}@")
+}
+
 // MaskURLPasswords replaces the password part of every URL in s
 // (scheme://user:password@host) with URLPasswordMask, e.g.
 // postgres://shop:••••@host/db. Reveal endpoints return the full value.
@@ -147,6 +156,15 @@ type Project struct {
 	ActiveProfileID *int64      `json:"activeProfileId"`
 	// Repo is set for projects cloned from git (team mode).
 	Repo *RepoInfo `json:"repo"`
+	// Upload is set for projects scanned from the person's own computer (team mode).
+	Upload *UploadInfo `json:"upload"`
+}
+
+// UploadInfo records that a project is a snapshot of a folder on the person's
+// own computer. Folder is only the folder's name, never a path.
+type UploadInfo struct {
+	Folder    string    `json:"folder"`
+	ScannedAt time.Time `json:"scannedAt"`
 }
 
 // RepoInfo records where a cloned project came from. It never holds credentials.
@@ -406,6 +424,7 @@ type AppInfo struct {
 	Install          InstallInfo `json:"install"`
 	// Team mode: projects are cloned from git instead of picked from disk.
 	CanClone        bool     `json:"canClone"`
+	CanUpload       bool     `json:"canUpload"`
 	CloneHosts      []string `json:"cloneHosts"`
 	SecretsDisabled bool     `json:"secretsDisabled"`
 	MaxProjects     int      `json:"maxProjects"`

@@ -20,6 +20,14 @@ export interface Project {
   activeProfileId: number | null;
   /** Set for projects cloned from git (team mode); absent/null for folder imports. */
   repo?: RepoInfo | null;
+  /** Set for projects scanned from the person's own computer (team mode). */
+  upload?: UploadInfo | null;
+}
+
+export interface UploadInfo {
+  /** Name of the scanned folder (never a path). */
+  folder: string;
+  scannedAt: string;
 }
 
 export interface RepoInfo {
@@ -293,6 +301,8 @@ export interface AppInfo {
   allowedRoots: string[];
   /** Team mode: projects can be added by cloning a git repo (absent on older servers). */
   canClone?: boolean;
+  /** Team mode: projects can be added by scanning a folder on the person's computer (absent on older servers). */
+  canUpload?: boolean;
   /** Team mode: hosts a project may be cloned from. */
   cloneHosts?: string[];
   /** Secret values can't be stored or revealed (absent on older servers: hosted only). */

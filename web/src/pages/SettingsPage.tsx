@@ -41,6 +41,7 @@ import { ProjectFrame } from '../components/ProjectLayout';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorAlert } from '../components/Feedback';
 import { shortRepoUrl, SyncDialog } from '../components/RepoSource';
+import { LocalScanDialog } from '../components/LocalScanDialog';
 
 function SwitchField({ id, title, description, checked, onChange }: { id: string; title: string; description: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -68,8 +69,10 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
   const team = info?.mode === 'team';
   const repo = detail?.repo ?? null;
+  const upload = detail?.upload ?? null;
 
   useEffect(() => {
     if (res.data) setForm(res.data);
@@ -214,6 +217,29 @@ export function SettingsPage() {
                 </CardFooter>
               </Card>
             )}
+            {upload && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Source</CardTitle>
+                  <CardDescription>This project is a copy of a folder on your computer, read by your browser. Secret values were not copied.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <DescriptionList>
+                    <DescriptionItem label="Folder">
+                      <InlineCode>{upload.folder}</InlineCode>
+                    </DescriptionItem>
+                    <DescriptionItem label="Last scanned">
+                      <RelativeTime date={upload.scannedAt} />
+                    </DescriptionItem>
+                  </DescriptionList>
+                </CardContent>
+                <CardFooter>
+                  <GuardedButton variant="secondary" disabledReason={readOnly} onClick={() => setRescanning(true)}>
+                    Scan folder again
+                  </GuardedButton>
+                </CardFooter>
+              </Card>
+            )}
             {info?.mode === 'local' && (
               <Card>
                 <CardHeader>
@@ -235,7 +261,7 @@ export function SettingsPage() {
                 <CardTitle>Remove project</CardTitle>
                 <CardDescription>
                   {team
-                    ? 'Removes this project from DevTakeoff: its environments, stored values and settings. It also deletes the downloaded copy of the code on the server; your repository itself is not touched.'
+                    ? `Removes this project from DevTakeoff: its environments, stored values and settings. It also deletes the downloaded copy of the code on the server; ${upload ? 'the folder on your computer' : 'your repository itself'} is not touched.`
                     : 'Removes this project from DevTakeoff: its environments, stored values and settings. Your project files are not deleted or changed.'}
                 </CardDescription>
               </CardHeader>
@@ -259,6 +285,16 @@ export function SettingsPage() {
           }}
         />
       )}
+      {rescanning && upload && detail && (
+        <LocalScanDialog
+          onClose={() => setRescanning(false)}
+          rescan={{
+            project: { id: projectId, name: detail.name },
+            folder: upload.folder,
+            onDone: () => Promise.all([reloadDetail(), reloadServices(), reloadProfiles(), reloadEffective()]),
+          }}
+        />
+      )}
       {syncing && repo && detail && (
         <SyncDialog
           project={{ id: projectId, name: detail.name, repo }}
@@ -271,7 +307,9 @@ export function SettingsPage() {
           title={`Remove ${detail?.name ?? 'this project'} from DevTakeoff?`}
           description={
             team
-              ? 'DevTakeoff forgets this project and everything it stored for it, and deletes the downloaded copy of the code. Your repository is not touched; you can add it again later.'
+              ? upload
+                ? 'DevTakeoff forgets this project and everything it stored for it, and deletes its copy of the code on the server. The folder on your computer is not touched; you can scan it again later.'
+                : 'DevTakeoff forgets this project and everything it stored for it, and deletes the downloaded copy of the code. Your repository is not touched; you can add it again later.'
               : 'DevTakeoff forgets this project and everything it stored for it. Files on disk stay exactly as they are; you can import the folder again later.'
           }
           danger

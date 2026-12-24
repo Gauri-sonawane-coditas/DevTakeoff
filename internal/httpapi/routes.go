@@ -85,6 +85,25 @@ func (a *api) routes(mux *http.ServeMux) {
 		}
 		return created(s(r).CloneProject(r.Context(), in))
 	})
+	// Team mode: add or refresh a project from a folder on the person's own computer.
+	h("POST /api/projects/upload", func(r *http.Request) (int, any, error) {
+		var in service.UploadInput
+		if err := decodeMax(r, &in, maxUploadBodyBytes); err != nil {
+			return 0, nil, err
+		}
+		return created(s(r).UploadProject(r.Context(), in))
+	})
+	h("POST /api/projects/{id}/rescan", func(r *http.Request) (int, any, error) {
+		id, err := pathID(r, "id")
+		if err != nil {
+			return 0, nil, err
+		}
+		var in service.UploadInput
+		if err := decodeMax(r, &in, maxUploadBodyBytes); err != nil {
+			return 0, nil, err
+		}
+		return ok(s(r).RescanProject(r.Context(), id, in))
+	})
 	h("POST /api/projects/{id}/sync", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {

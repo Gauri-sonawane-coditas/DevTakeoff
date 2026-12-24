@@ -34,7 +34,7 @@ func TestMigrationsIdempotentAndPermissions(t *testing.T) {
 	}
 	defer s2.Close()
 	var n int
-	if err := s2.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != 4 {
+	if err := s2.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != 5 {
 		t.Fatalf("migrations recorded = %d (%v)", n, err)
 	}
 	st, _ := os.Stat(filepath.Dir(path))
@@ -267,5 +267,34 @@ func TestProjectRepoRoundTrip(t *testing.T) {
 	}
 	if got, _ := s.GetProject(ctx, plain.ID); got.Repo != nil {
 		t.Fatalf("plain project must have no repo, got %+v", got.Repo)
+	}
+}
+
+func TestProjectUploadRoundTrip(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	p := &domain.Project{Name: "shop", Path: "/repos/shop-1", Upload: &domain.UploadInfo{Folder: "my-shop", ScannedAt: at}}
+	if err := s.CreateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(ctx, p.ID)
+	if err != nil || got.Upload == nil || got.Upload.Folder != "my-shop" || !got.Upload.ScannedAt.Equal(at) || got.Repo != nil {
+		t.Fatalf("upload after create = %+v (%v)", got.Upload, err)
+	}
+	got.Upload.ScannedAt = at.Add(time.Hour)
+	if err := s.UpdateProject(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetProject(ctx, p.ID)
+	if !got.Upload.ScannedAt.Equal(at.Add(time.Hour)) {
+		t.Fatalf("scannedAt after update = %v", got.Upload.ScannedAt)
+	}
+	plain := &domain.Project{Name: "local", Path: "/src/local"}
+	if err := s.CreateProject(ctx, plain); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetProject(ctx, plain.ID); got.Upload != nil {
+		t.Fatalf("plain project must have no upload info, got %+v", got.Upload)
 	}
 }

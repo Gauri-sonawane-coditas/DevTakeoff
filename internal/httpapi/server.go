@@ -30,6 +30,8 @@ import (
 const (
 	CSRFHeader   = "X-DevTakeoff"
 	maxBodyBytes = 2 << 20
+	// maxUploadBodyBytes bounds a local folder scan (service.UploadMaxBytes of text, JSON-escaped).
+	maxUploadBodyBytes = 14 << 20
 )
 
 // HeartbeatInterval is how often SSE streams send a comment line.
@@ -402,8 +404,11 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	writeError(w, err)
 }
 
-func decode(r *http.Request, v any) error {
-	r.Body = http.MaxBytesReader(nil, r.Body, maxBodyBytes)
+func decode(r *http.Request, v any) error { return decodeMax(r, v, maxBodyBytes) }
+
+// decodeMax is decode with a custom body limit (local folder scans are bigger than other requests).
+func decodeMax(r *http.Request, v any, max int64) error {
+	r.Body = http.MaxBytesReader(nil, r.Body, max)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(v); err != nil {
 		if errors.Is(err, io.EOF) {

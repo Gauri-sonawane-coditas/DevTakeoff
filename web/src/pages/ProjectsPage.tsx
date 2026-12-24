@@ -43,8 +43,8 @@ import { DirectoryBrowser } from '../components/DirectoryBrowser';
 import { EmptyState, ErrorAlert } from '../components/Feedback';
 import { PageFrame } from '../components/PageFrame';
 import { HOW_IT_WORKS_PATH } from '../lib/links';
-import { CloneProjectDialog } from '../components/CloneProjectDialog';
-import { RepoLine } from '../components/RepoSource';
+import { AddProjectDialog } from '../components/AddProjectDialog';
+import { RepoLine, UploadLine } from '../components/RepoSource';
 
 const STEPS = ['Scan files', 'Detect stack', 'Find variables', 'Build inventory'];
 
@@ -246,7 +246,7 @@ export function ProjectsPage() {
               }
             >
               {team
-                ? 'Paste a Git repository link. DevTakeoff downloads a copy into your private workspace and finds the stack, services and environment variables. Only you can see your projects.'
+                ? 'Pick the project folder on your computer, or paste a Git repository link. DevTakeoff finds the stack, services and environment variables, including env files you never pushed to git. Only you can see your projects.'
                 : 'Point DevTakeoff at a project folder. It finds the stack, services and environment variables, so you can launch everything from here.'}
             </EmptyState>
           </CardContent>
@@ -264,6 +264,8 @@ export function ProjectsPage() {
                     <CardDescription>
                       {p.repo ? (
                         <RepoLine repo={p.repo} />
+                      ) : p.upload ? (
+                        <UploadLine upload={p.upload} />
                       ) : team ? null : (
                         <Text size="sm" tone="muted" truncate>
                           {p.path}
@@ -292,7 +294,7 @@ export function ProjectsPage() {
           </Grid>
         </Section>
       )}
-      {showImport && (team ? <CloneProjectDialog onClose={() => setImporting(false)} /> : <ImportDialog onClose={() => setImporting(false)} />)}
+      {showImport && (team ? <AddProjectDialog onClose={() => setImporting(false)} /> : <ImportDialog onClose={() => setImporting(false)} />)}
     </PageFrame>
   );
 }

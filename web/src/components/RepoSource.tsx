@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Field, FieldDescription, FieldLabel, Input, RelativeTime, Stack, Text } from '@coditas-ai/sunset-ui';
 import { ApiError, errorMessage } from '../api/client';
-import type { AppInfo, Project, RepoInfo } from '../api/types';
+import type { AppInfo, Project, RepoInfo, UploadInfo } from '../api/types';
 import { api } from '../api/client';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useApp } from '../state/app';
@@ -46,6 +46,15 @@ export function RepoLine({ repo }: { repo: RepoInfo }) {
   return (
     <Text size="sm" tone="muted" truncate>
       {shortRepoUrl(repo.url)} · {repo.ref || 'default branch'} · synced <RelativeTime date={repo.syncedAt} />
+    </Text>
+  );
+}
+
+/** "my-shop · scanned from your computer 2 hr. ago". */
+export function UploadLine({ upload }: { upload: UploadInfo }) {
+  return (
+    <Text size="sm" tone="muted" truncate>
+      {upload.folder} · scanned from your computer <RelativeTime date={upload.scannedAt} />
     </Text>
   );
 }

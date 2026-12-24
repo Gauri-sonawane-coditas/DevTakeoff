@@ -241,6 +241,12 @@ function cleanClone(b: CloneInput): CloneInput {
   return out;
 }
 
+export interface UploadBody {
+  folder: string;
+  name?: string;
+  files: { path: string; content: string }[];
+}
+
 export const api = {
   health: () => request<{ ok: boolean }>('/health'),
   info: () => request<AppInfo>('/api/info'),
@@ -259,6 +265,10 @@ export const api = {
     request<Project>('/api/projects', { method: 'POST', body: name ? { path, name } : { path } }),
   /** Team mode: download a git repo into the person's workspace and analyze it. */
   cloneProject: (body: CloneInput) => request<Project>('/api/projects/clone', { method: 'POST', body: cleanClone(body) }),
+  /** Team mode: add a project from files read in a folder on the person's own computer. */
+  uploadProject: (body: UploadBody) => request<Project>('/api/projects/upload', { method: 'POST', body }),
+  /** Team mode: replace a scanned project's files with a fresh scan of the folder. */
+  rescanProject: (id: number, body: UploadBody) => request<Project>(`${p(id)}/rescan`, { method: 'POST', body }),
   /** Team mode: re-download a cloned project and re-analyze it. */
   syncProject: (id: number, body: { token?: string } = {}) =>
     request<Project>(`${p(id)}/sync`, { method: 'POST', body: body.token ? { token: body.token } : {} }),
