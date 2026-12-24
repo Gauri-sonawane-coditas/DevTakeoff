@@ -55,15 +55,20 @@ type Config struct {
 	// RepoURL is the source repository, shown in the install instructions.
 	RepoURL string
 
-	// Team mode (shared deployment with Google login).
+	// Team mode (shared deployment with sign-in). The client id and secret
+	// keep their GOOGLE names but belong to whichever provider is configured.
 	GoogleClientID     string
 	GoogleClientSecret string
-	EmailDomain        string
-	SessionSecret      string // empty = generated and kept in the data dir
-	SessionTTL         time.Duration
-	GitHosts           []string
-	MaxProjects        int
-	TeamSecrets        bool
+	// OpenID Connect provider other than Google (e.g. Potato). Empty = Google.
+	OIDCIssuer    string
+	OIDCAuthURL   string
+	OIDCTokenURL  string
+	EmailDomain   string
+	SessionSecret string // empty = generated and kept in the data dir
+	SessionTTL    time.Duration
+	GitHosts      []string
+	MaxProjects   int
+	TeamSecrets   bool
 }
 
 // Hosted reports whether the server runs as a public demo.
@@ -231,6 +236,15 @@ func (cfg *Config) loadTeam(getenv func(string) string, errs *[]error) {
 	}
 	cfg.GoogleClientID = strings.TrimSpace(getenv("DEVTAKEOFF_GOOGLE_CLIENT_ID"))
 	cfg.GoogleClientSecret = strings.TrimSpace(getenv("DEVTAKEOFF_GOOGLE_CLIENT_SECRET"))
+	cfg.OIDCIssuer = strings.TrimRight(strings.TrimSpace(getenv("DEVTAKEOFF_OIDC_ISSUER")), "/")
+	cfg.OIDCAuthURL = strings.TrimSpace(getenv("DEVTAKEOFF_OIDC_AUTH_URL"))
+	cfg.OIDCTokenURL = strings.TrimSpace(getenv("DEVTAKEOFF_OIDC_TOKEN_URL"))
+	if cfg.OIDCIssuer != "" && (cfg.OIDCAuthURL == "" || cfg.OIDCTokenURL == "") {
+		*errs = append(*errs, errors.New("DEVTAKEOFF_OIDC_ISSUER needs DEVTAKEOFF_OIDC_AUTH_URL and DEVTAKEOFF_OIDC_TOKEN_URL"))
+	}
+	if cfg.OIDCIssuer == "" && (cfg.OIDCAuthURL != "" || cfg.OIDCTokenURL != "") {
+		*errs = append(*errs, errors.New("DEVTAKEOFF_OIDC_AUTH_URL and DEVTAKEOFF_OIDC_TOKEN_URL need DEVTAKEOFF_OIDC_ISSUER"))
+	}
 	cfg.SessionSecret = strings.TrimSpace(getenv("DEVTAKEOFF_SESSION_SECRET"))
 	if cfg.SessionSecret != "" && len(cfg.SessionSecret) < 32 {
 		*errs = append(*errs, errors.New("DEVTAKEOFF_SESSION_SECRET must be at least 32 characters"))
@@ -270,10 +284,10 @@ func (cfg *Config) loadTeam(getenv func(string) string, errs *[]error) {
 		return
 	}
 	if cfg.GoogleClientID == "" || cfg.GoogleClientSecret == "" {
-		*errs = append(*errs, errors.New("team mode needs DEVTAKEOFF_GOOGLE_CLIENT_ID and DEVTAKEOFF_GOOGLE_CLIENT_SECRET (Google OAuth web client)"))
+		*errs = append(*errs, errors.New("team mode needs DEVTAKEOFF_GOOGLE_CLIENT_ID and DEVTAKEOFF_GOOGLE_CLIENT_SECRET (the OAuth client of the sign-in provider)"))
 	}
 	if cfg.LabURL == "" {
-		*errs = append(*errs, errors.New("team mode needs LAB_URL: the public https URL, used for the Google redirect URI"))
+		*errs = append(*errs, errors.New("team mode needs LAB_URL: the public https URL, used for the sign-in redirect URI"))
 	} else if u, err := url.Parse(cfg.LabURL); err == nil && u.Scheme != "https" && !isLoopbackHost(u.Hostname()) {
 		*errs = append(*errs, fmt.Errorf("team mode needs an https LAB_URL (sessions are cookies), got %q", cfg.LabURL))
 	}

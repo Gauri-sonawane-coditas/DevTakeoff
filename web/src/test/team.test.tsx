@@ -24,7 +24,7 @@ const teamInfo = (over: Record<string, unknown> = {}) => ({
 });
 const INFO: [RegExp, unknown] = [/\/api\/info$/, teamInfo()];
 const ME: [RegExp, unknown] = [/\/api\/me$/, { email: 'asha@coditas.com', name: 'Asha Rao', picture: '' }];
-const NO_SESSION: [RegExp, unknown] = [/\/api\/me$/, respond(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in required', hint: 'Sign in with your Coditas Google account.' } })];
+const NO_SESSION: [RegExp, unknown] = [/\/api\/me$/, respond(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in required', hint: 'Sign in with your Coditas account.' } })];
 const LOCAL_INFO: [RegExp, unknown] = [/\/api\/info$/, { mode: 'local', version: '0.1.0', executionEnabled: true, allowedRoots: [] }];
 const REPO = { url: 'https://github.com/coditas/sample-shop', ref: 'main', syncedAt: '2026-01-02T00:00:00Z' };
 const PROJECT = { id: 1, name: 'sample-shop', path: '/srv/users/x/sample-shop', createdAt: '2026-01-01T00:00:00Z', analyzedAt: '2026-01-01T00:00:00Z', stale: false, stack: [], activeProfileId: 1, repo: REPO };
@@ -45,10 +45,10 @@ describe('team mode login', () => {
   it('shows the login page on 401 and fetches no projects until signed in', async () => {
     const fetchMock = installFakes([INFO, NO_SESSION]);
     renderAt('/');
-    expect(await screen.findByText(/Sign in with your Coditas Google account to see your own projects/)).toBeInTheDocument();
+    expect(await screen.findByText(/Sign in with your Coditas account to see your own projects/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Projects' })).not.toBeInTheDocument();
     expect(calls(fetchMock, (u) => u.endsWith('/api/projects'))).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with Coditas' }));
     expect(goTo).toHaveBeenCalledWith('/auth/login');
   });
 
@@ -64,23 +64,23 @@ describe('team mode login', () => {
   it('goes back to the login page when the session expires mid-use', async () => {
     installFakes([INFO, ME, [/\/api\/projects$/, respond(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in required' } })]]);
     renderAt('/');
-    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign in with Coditas' })).toBeInTheDocument();
   });
 
   it('does not show the login page in hosted or local mode', async () => {
     installFakes();
     const view = renderAt('/');
     await screen.findAllByText('sample-shop');
-    expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in with Coditas' })).not.toBeInTheDocument();
     view.unmount();
     vi.unstubAllGlobals();
 
-    // Local mode with no token: the terminal-link screen, never Google.
+    // Local mode with no token: the terminal-link screen, never the sign-in page.
     const unauth = respond(401, { error: { code: 'UNAUTHENTICATED', message: 'x' } });
     const fetchMock = installFakes([LOCAL_INFO, [/\/api\/projects$/, unauth], [/\/api\/info$/, unauth]]);
     renderAt('/');
     expect(await screen.findByText('Open DevTakeoff from the link printed in your terminal')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in with Coditas' })).not.toBeInTheDocument();
     expect(calls(fetchMock, (u) => u.endsWith('/api/me'))).toHaveLength(0);
   });
 

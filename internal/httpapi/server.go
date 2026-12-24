@@ -302,7 +302,7 @@ func (a *api) teamAuth(next http.Handler) http.Handler {
 		user, ok := a.login.User(r)
 		if !ok {
 			writeError(w, domain.NewError(domain.ErrUnauthenticated, "UNAUTHENTICATED", "authentication required",
-				"Sign in with your Coditas Google account."))
+				"Sign in with your Coditas account."))
 			return
 		}
 		svc, release, err := a.ws.Acquire(r.Context(), workspace.Key(user.ID))
@@ -337,7 +337,7 @@ func (a *api) handleMe(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/me", a.handle(func(r *http.Request) (int, any, error) {
 		u, ok := userFrom(r)
 		if !ok {
-			return 0, nil, domain.NewError(domain.ErrUnauthenticated, "UNAUTHENTICATED", "authentication required", "Sign in with your Coditas Google account.")
+			return 0, nil, domain.NewError(domain.ErrUnauthenticated, "UNAUTHENTICATED", "authentication required", "Sign in with your Coditas account.")
 		}
 		return http.StatusOK, domain.UserInfo{Email: u.Email, Name: u.Name, Picture: u.Picture}, nil
 	}))

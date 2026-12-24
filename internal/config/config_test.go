@@ -175,3 +175,30 @@ func TestTeamModeOptions(t *testing.T) {
 		t.Errorf("options not applied: %+v", c)
 	}
 }
+
+func TestTeamModeOIDCProvider(t *testing.T) {
+	potato := map[string]string{
+		"DEVTAKEOFF_OIDC_ISSUER":    "https://potato.coditas.org/",
+		"DEVTAKEOFF_OIDC_AUTH_URL":  "https://potato.coditas.org/auth",
+		"DEVTAKEOFF_OIDC_TOKEN_URL": "https://potato.coditas.org/auth/token",
+	}
+	cfg, err := Load(teamEnv(potato))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OIDCIssuer != "https://potato.coditas.org" || cfg.OIDCAuthURL != potato["DEVTAKEOFF_OIDC_AUTH_URL"] || cfg.OIDCTokenURL != potato["DEVTAKEOFF_OIDC_TOKEN_URL"] {
+		t.Fatalf("OIDC settings = %q %q %q", cfg.OIDCIssuer, cfg.OIDCAuthURL, cfg.OIDCTokenURL)
+	}
+	for name, extra := range map[string]map[string]string{
+		"issuer without endpoints": {"DEVTAKEOFF_OIDC_ISSUER": "https://potato.coditas.org"},
+		"endpoints without issuer": {"DEVTAKEOFF_OIDC_AUTH_URL": "https://potato.coditas.org/auth", "DEVTAKEOFF_OIDC_TOKEN_URL": "https://potato.coditas.org/auth/token"},
+	} {
+		if _, err := Load(teamEnv(extra)); err == nil {
+			t.Errorf("%s: config accepted", name)
+		}
+	}
+	// Default: Google.
+	if cfg, err := Load(teamEnv(nil)); err != nil || cfg.OIDCIssuer != "" {
+		t.Errorf("default provider: %v %q", err, cfg.OIDCIssuer)
+	}
+}

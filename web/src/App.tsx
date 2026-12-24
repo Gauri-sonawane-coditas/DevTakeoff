@@ -43,7 +43,7 @@ const AUTH_DEFAULT_HINT = 'Open DevTakeoff from the link printed in your termina
 /** Full-page notice when the API has no session: team mode shows the login page, local mode the terminal-link notice. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const { authHint, loginRequired, checkingSession } = useApp();
-  // Team mode: sign in with Google instead of the terminal link.
+  // Team mode: sign in (Coditas account) instead of the terminal link.
   if (loginRequired) return <LoginPage />;
   if (checkingSession) {
     return (

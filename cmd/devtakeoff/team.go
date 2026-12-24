@@ -23,7 +23,8 @@ import (
 	"github.com/devtakeoff/devtakeoff/web"
 )
 
-// runTeam serves the shared team deployment: Google login, and one private
+// runTeam serves the shared team deployment: sign-in (Google or another
+// OpenID Connect provider), and one private
 // workspace (folder, database, key, service) per signed-in person.
 func runTeam(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err := prepareDataDir(cfg.DataDir); err != nil {
@@ -38,6 +39,7 @@ func runTeam(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	login, err := auth.New(auth.Config{
 		ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret, Domain: cfg.EmailDomain,
+		Issuer: cfg.OIDCIssuer, AuthEndpoint: cfg.OIDCAuthURL, TokenEndpoint: cfg.OIDCTokenURL,
 		PublicURL: cfg.LabURL, Secret: secret, SessionTTL: cfg.SessionTTL,
 	}, func(msg string, args ...any) { log.Info(msg, args...) })
 	if err != nil {
@@ -66,8 +68,12 @@ func runTeam(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		mgr.Close()
 		return err
 	}
-	log.Info("team mode: Google sign-in required; execution, exports and the server's environment are off",
-		"domain", cfg.EmailDomain, "secrets", cfg.TeamSecrets, "gitHosts", cfg.GitHosts, "maxProjects", cfg.MaxProjects)
+	provider := cfg.OIDCIssuer
+	if provider == "" {
+		provider = "google"
+	}
+	log.Info("team mode: sign-in required; execution, exports and the server's environment are off",
+		"provider", provider, "domain", cfg.EmailDomain, "secrets", cfg.TeamSecrets, "gitHosts", cfg.GitHosts, "maxProjects", cfg.MaxProjects)
 	done := make(chan struct{})
 	handler := httpapi.New(httpapi.Deps{
 		Service: public, Logger: log, AllowedHosts: cfg.AllowedHosts, Static: dist, Done: done,

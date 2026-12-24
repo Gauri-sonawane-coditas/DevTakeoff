@@ -4,12 +4,12 @@ import { Alert, AlertDescription, AlertTitle, Button, Card, CardContent, CardDes
 import { RocketLaunchIcon } from '@phosphor-icons/react';
 import { goTo } from '../lib/navigate';
 
-/** Where the "Sign in with Google" button goes (starts the OAuth flow on the server). */
+/** Where the "Sign in" button goes (starts the OAuth flow on the server). */
 export const LOGIN_PATH = '/auth/login';
 
 const AUTH_ERRORS: Record<string, { title: string; hint?: string }> = {
   denied: { title: 'Sign-in was cancelled.', hint: 'Try again when you are ready.' },
-  domain: { title: 'Only @coditas.com accounts can sign in.', hint: 'Choose your Coditas Google account.' },
+  domain: { title: 'Only @coditas.com accounts can sign in.', hint: 'Sign in with your Coditas account.' },
   expired: { title: 'Your sign-in took too long.', hint: 'Please start again.' },
   failed: { title: "We couldn't sign you in.", hint: 'Please try again. If it keeps happening, tell the DevTakeoff admins.' },
 };
@@ -46,7 +46,7 @@ export function LoginPage() {
             <CardTitle level={1} icon={<RocketLaunchIcon weight="duotone" />}>
               DevTakeoff
             </CardTitle>
-            <CardDescription>Sign in with your Coditas Google account to see your own projects.</CardDescription>
+            <CardDescription>Sign in with your Coditas account to see your own projects.</CardDescription>
           </CardHeader>
           <CardContent>
             <Stack gap={4}>
@@ -56,7 +56,7 @@ export function LoginPage() {
                   {error.hint && <AlertDescription>{error.hint}</AlertDescription>}
                 </Alert>
               )}
-              <Button onClick={() => goTo(LOGIN_PATH)}>Sign in with Google</Button>
+              <Button onClick={() => goTo(LOGIN_PATH)}>Sign in with Coditas</Button>
               <Text size="xs" tone="muted">
                 Everyone gets a private workspace: nobody else can see your projects.
               </Text>

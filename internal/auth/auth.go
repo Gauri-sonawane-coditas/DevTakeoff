@@ -40,6 +40,7 @@ const (
 
 	googleAuthURL  = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleTokenURL = "https://oauth2.googleapis.com/token"
+	googleIssuer   = "https://accounts.google.com"
 
 	secretFile = "session.key"
 	minSecret  = 32
@@ -57,19 +58,23 @@ const (
 type Config struct {
 	ClientID     string
 	ClientSecret string
-	Domain       string // allowed Google Workspace domain, e.g. coditas.com
-	PublicURL    string // https base URL of this server; the redirect URI is PublicURL + CallbackPath
-	Secret       []byte // HMAC key for cookies, at least 32 bytes
-	SessionTTL   time.Duration
+	Domain       string // allowed email domain, e.g. coditas.com
+	// Issuer selects the OpenID Connect provider. Empty = Google. Any other
+	// value (e.g. https://potato.coditas.org) needs AuthEndpoint and
+	// TokenEndpoint, and ID tokens must carry exactly this "iss".
+	Issuer     string
+	PublicURL  string // https base URL of this server; the redirect URI is PublicURL + CallbackPath
+	Secret     []byte // HMAC key for cookies, at least 32 bytes
+	SessionTTL time.Duration
 
-	// Overridable for tests.
+	// Provider endpoints: default to Google's when Issuer is empty.
 	AuthEndpoint  string
 	TokenEndpoint string
 	HTTPClient    *http.Client
 	Now           func() time.Time
 }
 
-// User is a signed-in person. ID is Google's stable account id (the "sub" claim).
+// User is a signed-in person. ID is the provider's stable account id (the "sub" claim).
 type User struct {
 	ID      string
 	Email   string
@@ -88,7 +93,7 @@ type Authenticator struct {
 func New(cfg Config, logf func(msg string, args ...any)) (*Authenticator, error) {
 	switch {
 	case cfg.ClientID == "" || cfg.ClientSecret == "":
-		return nil, errors.New("auth: Google client id and secret are required")
+		return nil, errors.New("auth: client id and secret are required")
 	case cfg.Domain == "" || strings.ContainsAny(cfg.Domain, "@/ "):
 		return nil, errors.New("auth: a bare allowed domain such as coditas.com is required")
 	case len(cfg.Secret) < minSecret:
@@ -103,11 +108,21 @@ func New(cfg Config, logf func(msg string, args ...any)) (*Authenticator, error)
 	if cfg.SessionTTL <= 0 {
 		cfg.SessionTTL = 12 * time.Hour
 	}
-	if cfg.AuthEndpoint == "" {
-		cfg.AuthEndpoint = googleAuthURL
-	}
-	if cfg.TokenEndpoint == "" {
-		cfg.TokenEndpoint = googleTokenURL
+	cfg.Issuer = strings.TrimRight(cfg.Issuer, "/")
+	if cfg.Issuer == "" || cfg.Issuer == googleIssuer {
+		cfg.Issuer = ""
+		if cfg.AuthEndpoint == "" {
+			cfg.AuthEndpoint = googleAuthURL
+		}
+		if cfg.TokenEndpoint == "" {
+			cfg.TokenEndpoint = googleTokenURL
+		}
+	} else {
+		for name, v := range map[string]string{"issuer": cfg.Issuer, "authorization endpoint": cfg.AuthEndpoint, "token endpoint": cfg.TokenEndpoint} {
+			if pu, err := url.Parse(v); err != nil || pu.Host == "" || (pu.Scheme != "https" && !(pu.Scheme == "http" && isLoopback(pu.Hostname()))) {
+				return nil, fmt.Errorf("auth: the OpenID Connect %s must be an https URL, got %q", name, v)
+			}
+		}
 	}
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
@@ -119,6 +134,13 @@ func New(cfg Config, logf func(msg string, args ...any)) (*Authenticator, error)
 		logf = func(string, ...any) {}
 	}
 	return &Authenticator{cfg: cfg, secure: u.Scheme == "https", log: logf}, nil
+}
+
+// google reports whether the provider is Google (the default).
+func (a *Authenticator) google() bool { return a.cfg.Issuer == "" }
+
+func isLoopback(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 // LoadOrCreateSecret returns the cookie-signing key kept in dir/session.key.
@@ -219,7 +241,7 @@ func randToken(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Login starts the Google sign-in.
+// Login starts the sign-in at the provider.
 func (a *Authenticator) Login(w http.ResponseWriter, r *http.Request) {
 	oc := oauthClaims{State: randToken(24), Nonce: randToken(24), Verifier: randToken(48), Exp: a.cfg.Now().Add(oauthTTL).Unix()}
 	tok, err := a.sign(oc)
@@ -238,8 +260,10 @@ func (a *Authenticator) Login(w http.ResponseWriter, r *http.Request) {
 		"nonce":                 {oc.Nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
-		"hd":                    {a.cfg.Domain}, // a hint for Google's account chooser; enforced again below
-		"prompt":                {"select_account"},
+	}
+	if a.google() {
+		q.Set("hd", a.cfg.Domain) // a hint for Google's account chooser; enforced again below
+		q.Set("prompt", "select_account")
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, a.cfg.AuthEndpoint+"?"+q.Encode(), http.StatusFound)
@@ -258,7 +282,7 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request) {
 		if e == "access_denied" {
 			fail(ErrDenied)
 		} else {
-			fail(ErrFailed, "google_error", e)
+			fail(ErrFailed, "provider_error", e)
 		}
 		return
 	}
@@ -332,7 +356,7 @@ type idClaims struct {
 	Exp           int64           `json:"exp"`
 	Sub           string          `json:"sub"`
 	Email         string          `json:"email"`
-	EmailVerified bool            `json:"email_verified"`
+	EmailVerified *bool           `json:"email_verified"`
 	Hd            string          `json:"hd"`
 	Name          string          `json:"name"`
 	Picture       string          `json:"picture"`
@@ -386,7 +410,12 @@ func (a *Authenticator) exchange(ctx context.Context, code string, oc oauthClaim
 }
 
 func (a *Authenticator) checkClaims(c idClaims, nonce string) error {
-	if c.Iss != "https://accounts.google.com" && c.Iss != "accounts.google.com" {
+	google := a.google()
+	if google {
+		if c.Iss != googleIssuer && c.Iss != "accounts.google.com" {
+			return errors.New("unexpected issuer")
+		}
+	} else if strings.TrimRight(c.Iss, "/") != a.cfg.Issuer {
 		return errors.New("unexpected issuer")
 	}
 	if !audMatches(c.Aud, a.cfg.ClientID) {
@@ -395,14 +424,25 @@ func (a *Authenticator) checkClaims(c idClaims, nonce string) error {
 	if a.cfg.Now().Unix() >= c.Exp {
 		return errors.New("token expired")
 	}
-	if c.Nonce == "" || subtle.ConstantTimeCompare([]byte(c.Nonce), []byte(nonce)) != 1 {
-		return errors.New("nonce mismatch")
+	// Google always echoes the nonce. Other providers may leave it out; the
+	// code flow is still bound to this browser by state + PKCE, and the token
+	// comes straight from the provider over TLS. A nonce that is present must match.
+	if c.Nonce != "" || google {
+		if subtle.ConstantTimeCompare([]byte(c.Nonce), []byte(nonce)) != 1 {
+			return errors.New("nonce mismatch")
+		}
 	}
-	if c.Sub == "" || c.Email == "" || !c.EmailVerified {
+	// Google must say the email is verified; other providers must not say it isn't.
+	verified := c.EmailVerified != nil && *c.EmailVerified
+	if c.Sub == "" || c.Email == "" || (google && !verified) || (c.EmailVerified != nil && !*c.EmailVerified) {
 		return errors.New("email is missing or not verified")
 	}
 	email := strings.ToLower(c.Email)
-	if !strings.HasSuffix(email, "@"+a.cfg.Domain) || !strings.EqualFold(c.Hd, a.cfg.Domain) {
+	if !strings.HasSuffix(email, "@"+a.cfg.Domain) {
+		return errDomain
+	}
+	// Google's hd claim proves a Workspace account, not just an address in the domain.
+	if google && !strings.EqualFold(c.Hd, a.cfg.Domain) {
 		return errDomain
 	}
 	return nil

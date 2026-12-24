@@ -1,13 +1,17 @@
 # Coditas Lab deployment: https://devtakeoff.coditas.net
-# TEAM mode: people sign in with their Coditas Google account and each person
-# sees only their own projects (own database, key and downloaded repositories).
-# Services are never started on this server; people run DevTakeoff on their
-# laptop for that. See "Team mode" in docs/ARCHITECTURE.md.
+# TEAM mode: people sign in with their Coditas account (via Potato, the Coditas
+# Core Platform) and each person sees only their own projects (own database,
+# key and downloaded repositories). Services are never started on this server;
+# people run DevTakeoff on their laptop for that. See "Team mode" in
+# docs/ARCHITECTURE.md.
 #
-# Before the first deploy, in the lab UI set the two secrets below (values from
-# a Google OAuth *web* client whose authorized redirect URI is
-# https://devtakeoff.coditas.net/auth/google/callback). The deploy fails
-# without them, on purpose: the app never starts without a login.
+# Before the first deploy, in the lab UI set the two secrets below to the client
+# id and secret of the app registered at https://potato.coditas.org/register-app
+# (Web Application, callback URL
+# https://devtakeoff.coditas.net/auth/google/callback). The names still say
+# GOOGLE for compatibility; remove the three DEVTAKEOFF_OIDC_* lines below to
+# use a Google OAuth web client instead. The deploy fails without the secrets,
+# on purpose: the app never starts without a login.
 version: 1
 name: devtakeoff
 # The lab has no Go runtime; deploy/lab/build.sh fetches a pinned,
@@ -29,6 +33,10 @@ env:
   # projects, databases and keys live here. (LAB_URL is set by the lab.)
   DEVTAKEOFF_DATA_DIR: /srv/app/data
   DEVTAKEOFF_ALLOWED_EMAIL_DOMAIN: coditas.com
+  # Sign-in provider (from https://potato.coditas.org/.well-known/openid-configuration).
+  DEVTAKEOFF_OIDC_ISSUER: https://potato.coditas.org
+  DEVTAKEOFF_OIDC_AUTH_URL: https://potato.coditas.org/auth
+  DEVTAKEOFF_OIDC_TOKEN_URL: https://potato.coditas.org/auth/token
   DEVTAKEOFF_GIT_HOSTS: github.com,gitlab.com
   DEVTAKEOFF_MAX_PROJECTS: "10"
   # Serves /install.sh and /download/* (built by deploy/lab/build.sh).
