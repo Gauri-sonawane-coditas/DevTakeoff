@@ -1,8 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { Button, Tooltip, TooltipContent, TooltipTrigger, toast } from '@coditas-ai/sunset-ui';
-import { READ_ONLY_MESSAGE } from '../api/client';
-import { INSTALL_HREF } from '../lib/links';
 
 type ButtonVariant = ComponentProps<typeof Button>['variant'];
 
@@ -23,26 +20,10 @@ interface GuardedButtonProps {
   tooltip?: string;
 }
 
-/** Navigate to the install section (client-side when inside the router). */
-function useGoToInstall(): () => void {
-  const inRouter = useInRouterContext();
-  // inRouter never changes for a mounted tree, so the hook order is stable.
-  const navigate = inRouter ? useNavigate() : null;
-  return () => {
-    if (navigate) navigate(INSTALL_HREF);
-    else window.location.assign(INSTALL_HREF);
-  };
-}
-
-/**
- * Explain a blocked action in a toast. Read-only demo reasons carry an
- * "How to install" action that opens /how-it-works#install.
- */
+/** Explain a blocked action in a toast. */
 export function useExplainBlocked(): (reason: string) => void {
-  const goToInstall = useGoToInstall();
   return (reason: string) => {
-    if (reason === READ_ONLY_MESSAGE) toast.info(reason, { action: { label: 'How to install', onClick: goToInstall } });
-    else toast.info(reason);
+    toast.info(reason);
   };
 }
 

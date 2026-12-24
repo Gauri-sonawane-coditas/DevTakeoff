@@ -1,7 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import {
   Badge,
-  Banner,
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbLink,
@@ -14,8 +13,7 @@ import {
   Stack,
   TopBar,
 } from '@coditas-ai/sunset-ui';
-import { useApp, HOSTED_REASON } from '../state/app';
-import { INSTALL_HREF } from '../lib/links';
+import { useApp } from '../state/app';
 import { ThemeSwitch } from './ThemeSwitch';
 
 interface PageFrameProps {
@@ -35,26 +33,12 @@ interface PageFrameProps {
   children: ReactNode;
 }
 
-/** Hosted banner, TopBar, PageHeader and Page: the frame every screen shares. */
+/** Error banner, TopBar, PageHeader and Page: the frame every screen shares. */
 export function PageFrame({ title, description, actions, badge, eyebrow, hero, crumbs = [], status, topActions, children }: PageFrameProps) {
   const { info, infoError } = useApp();
   return (
     <>
-      {/* Team mode has no banner: each blocked control explains itself (see TEAM_REASON). */}
-      {info && !info.executionEnabled && info.mode !== 'team' && (
-        <Banner
-          tone="warning"
-          action={
-            info.mode === 'hosted' ? (
-              <Button variant="secondary" size="xsmall" href={INSTALL_HREF}>
-                Install on your laptop
-              </Button>
-            ) : undefined
-          }
-        >
-          {HOSTED_REASON}
-        </Banner>
-      )}
+      {/* No banner: the top bar badge names the mode and each blocked control explains itself (see HOSTED_REASON / TEAM_REASON). */}
       {infoError && <Banner tone="destructive">Can't reach the DevTakeoff server ({infoError}). Start the backend, then reload.</Banner>}
       <TopBar
         breadcrumb={

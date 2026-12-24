@@ -1,5 +1,4 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { installFakes, renderAt } from './fixtures';
 
 const BASE = 'https://devtakeoff.example.net';
@@ -25,60 +24,28 @@ const hostedInfo = {
   },
 };
 
-const localInfo = {
-  mode: 'local',
-  version: '1.0.0',
-  executionEnabled: true,
-  allowedRoots: [],
-  install: { available: false, baseUrl: null, unixCommand: null, windowsCommand: null, downloads: [], repoUrl: null, version: '1.0.0' },
-};
-
 afterEach(() => vi.unstubAllGlobals());
 
 describe('How it works page', () => {
-  it('shows the install commands and downloads from /api/info', async () => {
+  it('explains what DevTakeoff does and where values are stored, with no setup guide', async () => {
     installFakes([[/\/api\/info$/, hostedInfo]]);
     renderAt('/how-it-works');
-    // In the macOS · Linux tab and again under Update.
-    expect(await screen.findAllByText(hostedInfo.install.unixCommand)).toHaveLength(2);
-    expect(screen.getByRole('heading', { name: 'What DevTakeoff does' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'What DevTakeoff does' })).toBeInTheDocument();
     expect(screen.getByText(/Later layers win: Shell < Files < Local/)).toBeInTheDocument();
-
-    // Windows tab shows the PowerShell one-liner.
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Windows' }));
-    expect(await screen.findByText(hostedInfo.install.windowsCommand)).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'From source' })).toBeInTheDocument();
-
-    // Downloads table: one row per binary with a download link and the checksum to copy.
-    const link = screen.getByRole('link', { name: 'Download devtakeoff_linux_amd64' });
-    expect(link).toHaveAttribute('href', `${BASE}/download/devtakeoff_linux_amd64`);
-    expect(link).toHaveAttribute('download', 'devtakeoff_linux_amd64');
-    expect(screen.getByRole('button', { name: 'Copy SHA-256 of devtakeoff_windows_amd64.exe' })).toBeInTheDocument();
-    expect(screen.getByText('Apple silicon (arm64)')).toBeInTheDocument();
-    expect(screen.getByText(/stops if the checksum doesn't match/)).toBeInTheDocument();
-  });
-
-  it('local mode: already running, shows the build-from-source steps', async () => {
-    installFakes([[/\/api\/info$/, localInfo]]);
-    renderAt('/how-it-works');
-    expect(await screen.findByText("You're already running DevTakeoff")).toBeInTheDocument();
-    expect(screen.getByText(/git clone <repository URL> DevTakeoff/)).toBeInTheDocument();
-    expect(screen.getByText('cd DevTakeoff')).toBeInTheDocument();
-    expect(screen.getByText('./bin/devtakeoff')).toBeInTheDocument();
-    expect(screen.getByText('//npm.therixai.com/:_authToken=<token>')).toBeInTheDocument();
-    expect(screen.getByText('Go 1.23 or later')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Where your values are stored' })).toBeInTheDocument();
+    // The install / first run / update sections are gone.
+    expect(screen.queryByText(hostedInfo.install.unixCommand)).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Windows' })).not.toBeInTheDocument();
-    // No hosted banner in local mode.
-    expect(screen.queryByRole('link', { name: 'Install on your laptop' })).not.toBeInTheDocument();
+    for (const name of ['Install on your laptop', 'First run', 'Update and uninstall']) {
+      expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+    }
   });
 
-  it('hosted banner links to the install section', async () => {
+  it('hosted demo has no banner; the sidebar links to How it works', async () => {
     installFakes([[/\/api\/info$/, hostedInfo]]);
     renderAt('/');
-    const action = await screen.findByRole('link', { name: 'Install on your laptop' });
-    expect(action).toHaveAttribute('href', '/how-it-works#install');
-    // The sidebar links to the page everywhere.
-    expect(screen.getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/how-it-works');
+    expect(await screen.findByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/how-it-works');
+    expect(screen.queryByRole('link', { name: 'Install on your laptop' })).not.toBeInTheDocument();
   });
 
   it('scrolls to the anchor in the URL', async () => {
@@ -89,17 +56,16 @@ describe('How it works page', () => {
       scrolled.push(this.id);
     };
     try {
-      renderAt('/how-it-works#install');
+      renderAt('/how-it-works#where-values-are-stored');
       const section = await waitFor(() => {
-        const el = document.getElementById('install');
-        if (!el) throw new Error('no #install');
+        const el = document.getElementById('where-values-are-stored');
+        if (!el) throw new Error('no section');
         return el;
       });
-      expect(within(section).getByRole('heading', { name: 'Install on your laptop' })).toBeInTheDocument();
-      await waitFor(() => expect(scrolled).toContain('install'));
-      for (const id of ['what-it-does', 'first-run', 'where-values-are-stored', 'update-and-uninstall']) {
-        expect(document.getElementById(id)).not.toBeNull();
-      }
+      expect(within(section).getByRole('heading', { name: 'Where your values are stored' })).toBeInTheDocument();
+      await waitFor(() => expect(scrolled).toContain('where-values-are-stored'));
+      expect(document.getElementById('what-it-does')).not.toBeNull();
+      expect(document.getElementById('install')).toBeNull();
     } finally {
       Element.prototype.scrollIntoView = original;
     }

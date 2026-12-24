@@ -10,7 +10,7 @@ describe('pages render against the API contract', () => {
   it('projects list', async () => {
     renderAt('/');
     expect(await screen.findAllByText('sample-shop')).not.toHaveLength(0);
-    expect(screen.getByText(/Hosted demo — services can't be started here/)).toBeInTheDocument();
+    expect(screen.queryByText(/services can't be started here/)).not.toBeInTheDocument();
   });
 
   it('overview with stale flag and environment switcher', async () => {

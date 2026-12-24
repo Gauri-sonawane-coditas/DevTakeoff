@@ -54,7 +54,7 @@ describe('hosted read-only demo', () => {
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 
-  it('explains the reason with a link to the install steps', async () => {
+  it('explains the reason in a toast', async () => {
     renderAt('/p/1/services');
     await screen.findByRole('button', { name: 'Add service' });
     await expectUnavailable('Add service');
@@ -62,7 +62,7 @@ describe('hosted read-only demo', () => {
     // Toasts animate in and may re-render: re-query until both are present.
     await waitFor(() => {
       expect(screen.getAllByText(READ_ONLY)).not.toHaveLength(0);
-      expect(screen.getByRole('button', { name: 'How to install' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'How to install' })).not.toBeInTheDocument();
     });
   });
 });
