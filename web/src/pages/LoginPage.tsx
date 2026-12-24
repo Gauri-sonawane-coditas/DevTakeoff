@@ -37,7 +37,10 @@ export function LoginPage() {
 
   return (
     <Page padded width="narrow">
-      <Stack gap={4} align="center">
+      {/* No align="center" here: Card is a CSS container (inline-size), so in a
+          shrink-to-fit flex column it collapses to 0 px wide and the page looks blank.
+          Page width="narrow" already centers the column. */}
+      <Stack gap={4}>
         <Card>
           <CardHeader>
             <CardTitle level={1} icon={<RocketLaunchIcon weight="duotone" />}>
