@@ -44,7 +44,9 @@ import { EmptyState, ErrorAlert } from '../components/Feedback';
 import { PageFrame } from '../components/PageFrame';
 import { HOW_IT_WORKS_PATH } from '../lib/links';
 import { AddProjectDialog } from '../components/AddProjectDialog';
+import { RemoveProjectDialog } from '../components/RemoveProjectDialog';
 import { RepoLine, UploadLine } from '../components/RepoSource';
+import type { Project } from '../api/types';
 
 const STEPS = ['Scan files', 'Detect stack', 'Find variables', 'Build inventory'];
 
@@ -178,6 +180,7 @@ export function ProjectsPage() {
   const atLimit = team && max > 0 && (projects?.length ?? 0) >= max;
   const addBlocked = readOnly ?? (atLimit ? `You've reached your limit of ${max} projects. Remove one to add another.` : undefined);
   const addLabel = team ? 'Add project' : 'Import project';
+  const [removing, setRemoving] = useState<Project | null>(null);
   const [params, setParams] = useSearchParams();
   const [importing, setImporting] = useState(params.get('import') === '1');
 
@@ -283,10 +286,15 @@ export function ProjectsPage() {
                       {p.stale && <Badge variant="warning">Files changed</Badge>}
                     </Stack>
                   </CardContent>
-                  <CardFooter>
+                  <CardFooter justify="between">
                     <Text size="sm" tone="muted">
                       Analyzed {p.analyzedAt ? <RelativeTime date={p.analyzedAt} /> : 'never'}
                     </Text>
+                    <span className="above-card-link">
+                      <GuardedButton variant="ghost" size="small" disabledReason={readOnly} aria-label={`Remove ${p.name}`} onClick={() => setRemoving(p)}>
+                        Remove
+                      </GuardedButton>
+                    </span>
                   </CardFooter>
                 </Card>
               </GridItem>
@@ -294,6 +302,7 @@ export function ProjectsPage() {
           </Grid>
         </Section>
       )}
+      {removing && !readOnly && <RemoveProjectDialog project={removing} onClose={() => setRemoving(null)} />}
       {showImport && (team ? <AddProjectDialog onClose={() => setImporting(false)} /> : <ImportDialog onClose={() => setImporting(false)} />)}
     </PageFrame>
   );
