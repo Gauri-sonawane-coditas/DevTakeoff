@@ -48,6 +48,14 @@ func ids(r *http.Request, names ...string) ([]int64, error) {
 func (a *api) routes(mux *http.ServeMux) {
 	s := a.svcFor
 	h := func(pattern string, fn handlerFunc) { mux.HandleFunc(pattern, a.handle(fn)) }
+	// upload is h for routes that receive a whole project folder.
+	upload := func(pattern string, fn handlerFunc) {
+		next := a.handle(fn)
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadReadTimeout))
+			next(w, r)
+		})
+	}
 
 	h("GET /api/info", func(r *http.Request) (int, any, error) { return ok(s(r).InfoFor(requestBaseURL(r)), nil) })
 	h("GET /api/fs/browse", func(r *http.Request) (int, any, error) {
@@ -86,14 +94,14 @@ func (a *api) routes(mux *http.ServeMux) {
 		return created(s(r).CloneProject(r.Context(), in))
 	})
 	// Team mode: add or refresh a project from a folder on the person's own computer.
-	h("POST /api/projects/upload", func(r *http.Request) (int, any, error) {
+	upload("POST /api/projects/upload", func(r *http.Request) (int, any, error) {
 		var in service.UploadInput
 		if err := decodeMax(r, &in, maxUploadBodyBytes); err != nil {
 			return 0, nil, err
 		}
 		return created(s(r).UploadProject(r.Context(), in))
 	})
-	h("POST /api/projects/{id}/rescan", func(r *http.Request) (int, any, error) {
+	upload("POST /api/projects/{id}/rescan", func(r *http.Request) (int, any, error) {
 		id, err := pathID(r, "id")
 		if err != nil {
 			return 0, nil, err

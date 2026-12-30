@@ -34,6 +34,9 @@ var skipFiles = map[string]bool{
 	"package-lock.json": true, "npm-shrinkwrap.json": true, "yarn.lock": true, "pnpm-lock.yaml": true,
 	"composer.lock": true, "Cargo.lock": true, "go.sum": true, "tsconfig.json": true,
 	"tsconfig.app.json": true, "tsconfig.node.json": true, "jsconfig.json": true,
+	// API descriptions, usually generated: big, and never configuration.
+	"swagger.json": true, "swagger.yaml": true, "swagger.yml": true,
+	"openapi.json": true, "openapi.yaml": true, "openapi.yml": true,
 }
 
 // Format returns the config format of a file path, or "" if not a config file.

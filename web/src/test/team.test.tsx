@@ -61,6 +61,17 @@ describe('team mode login', () => {
     expect((me[1]!.headers as Record<string, string>).Authorization).toBeUndefined();
   });
 
+  it('opens a project link directly: no project request before the session is confirmed', async () => {
+    const fetchMock = installFakes([INFO, ME]);
+    renderAt('/p/1');
+    await waitFor(() => expect(calls(fetchMock, (u) => /\/api\/projects\/1$/.test(u)).length).toBeGreaterThan(0));
+    const urls = fetchMock.mock.calls.map(([u]) => String(u));
+    const firstProject = urls.findIndex((u) => u.includes('/api/projects'));
+    expect(firstProject).toBeGreaterThan(urls.findIndex((u) => u.endsWith('/api/me')));
+    for (const [, init] of calls(fetchMock, (u) => u.includes('/api/projects'))) expect((init as RequestInit).credentials).toBe('same-origin');
+    expect(screen.queryByText(/link printed in your terminal/)).not.toBeInTheDocument();
+  });
+
   it('goes back to the login page when the session expires mid-use', async () => {
     installFakes([INFO, ME, [/\/api\/projects$/, respond(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in required' } })]]);
     renderAt('/');
