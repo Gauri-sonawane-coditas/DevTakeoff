@@ -106,7 +106,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Until /api/info answers, be conservative: execution disabled.
   const executionEnabled = info?.executionEnabled ?? false;
   const secretsDisabled = info?.secretsDisabled ?? info?.mode === 'hosted';
-  const checkingSession = info?.mode === 'team' && !me && !loginRequired && !infoError;
+  // No page may load before /api/info says how to authenticate (and, in team mode, /api/me
+  // confirms the session): its requests would go out without the session cookie and get a 401.
+  const checkingSession = !loginRequired && !authHint && !infoError && (!info || (info.mode === 'team' && !me));
 
   return (
     <Ctx.Provider
