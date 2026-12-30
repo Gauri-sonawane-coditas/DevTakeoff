@@ -157,7 +157,8 @@ The server needs the `git` binary on its `PATH` to add projects. Try it locally:
   login link, or `Authorization: Bearer`), the `X-DevTakeoff: 1` header on mutations (CSRF) and an
   allowed `Host` header (DNS rebinding).
 - Commands never run automatically: each effective command (workdir + command + args) must be
-  approved per environment, and every start needs an explicit confirmation. Only process groups
+  approved per environment (one by one, or with **Approve all** in the start dialog), and every
+  start needs an explicit confirmation. Only process groups
   DevTakeoff created are signalled; working directories must stay inside the project.
 - Local values are sealed with AES-256-GCM (key in the data dir, 0600). File values are never
   stored. Secret values are masked in every response, the matrix and diffs; reveal is explicit.

@@ -104,6 +104,7 @@ export function StartConfirmDialog({ request, onClose }: { request: StartRequest
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [approvingAll, setApprovingAll] = useState(false);
   const [serverError, setServerError] = useState<{ message: string; hint?: string; issues?: Issue[] } | null>(null);
 
   // Targets are fixed when the dialog opens.
@@ -154,6 +155,36 @@ export function StartConfirmDialog({ request, onClose }: { request: StartRequest
     }
   };
 
+  const unapproved = execBlocked ? [] : ordered.filter((t) => t.enabled && !t.commandApproved);
+
+  /** Approves every command listed as unapproved, each bound to the hash shown. Starts nothing. */
+  const approveAll = async () => {
+    setApprovingAll(true);
+    try {
+      const results = await Promise.allSettled(unapproved.map((s) => api.approveService(projectId, s.id, true, pid, s.commandHash)));
+      let approved = 0;
+      const changed: string[] = [];
+      const failed: { name: string; reason: unknown }[] = [];
+      results.forEach((r, i) => {
+        const { name } = unapproved[i];
+        if (r.status === 'fulfilled') {
+          upsertService(r.value);
+          approved++;
+        } else if (r.reason instanceof ApiError && r.reason.code === 'APPROVAL_STALE') changed.push(name);
+        else failed.push({ name, reason: r.reason });
+      });
+      if (approved) toast.success(`${plural(approved, 'command')} approved in ${envName}`);
+      if (changed.length) toast.push('warning', `Changed since shown: ${changed.join(', ')}`, 'Review the new commands, then approve again.');
+      if (failed.length) toast.push('error', `Could not approve ${failed.map((f) => f.name).join(', ')}`, errorMessage(failed[0].reason).message);
+      // Show the new commands before anything can be approved again.
+      if (changed.length || failed.length) await reloadServices();
+      setLoaded(null);
+      setReloadKey((k) => k + 1);
+    } finally {
+      setApprovingAll(false);
+    }
+  };
+
   const confirm = async () => {
     setBusy(true);
     setServerError(null);
@@ -185,8 +216,8 @@ export function StartConfirmDialog({ request, onClose }: { request: StartRequest
   const title = request.kind === 'service' ? `${verb} ${request.service.name} in ${envName}?` : `Start ${plural(targets.filter((t) => t.enabled).length, 'service')} in ${envName}?`;
 
   return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent size="lg" closeDisabled={busy}>
+    <Dialog open onOpenChange={(o) => !o && !busy && !approvingAll && onClose()}>
+      <DialogContent size="lg" closeDisabled={busy || approvingAll}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -227,7 +258,14 @@ export function StartConfirmDialog({ request, onClose }: { request: StartRequest
           )}
 
           <Stack gap={2}>
-            <Text weight="semibold">{targets.length > 1 ? 'Commands and their environment' : 'Command and its environment'}</Text>
+            <Stack direction="row" gap={2} align="center" justify="between" wrap>
+              <Text weight="semibold">{targets.length > 1 ? 'Commands and their environment' : 'Command and its environment'}</Text>
+              {(unapproved.length > 1 || approvingAll) && (
+                <Button variant="secondary" size="small" onClick={approveAll} loading={approvingAll} disabled={!loaded || busy}>
+                  Approve all ({unapproved.length})
+                </Button>
+              )}
+            </Stack>
             <ItemGroup variant="ruled">
               {ordered.map((s) => (
                 <Item key={s.id} size="sm">
@@ -270,7 +308,7 @@ export function StartConfirmDialog({ request, onClose }: { request: StartRequest
                   </ItemContent>
                   {s.enabled && !s.commandApproved && !execBlocked && (
                     <ItemActions>
-                      <Button variant="secondary" size="small" onClick={() => approve(s)}>
+                      <Button variant="secondary" size="small" onClick={() => approve(s)} disabled={approvingAll}>
                         Approve command
                       </Button>
                     </ItemActions>
@@ -301,10 +339,10 @@ export function StartConfirmDialog({ request, onClose }: { request: StartRequest
           {blockedReason && loaded && <FieldError>{blockedReason}</FieldError>}
         </Stack>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
+          <Button variant="secondary" onClick={onClose} disabled={busy || approvingAll}>
             Cancel
           </Button>
-          <Button onClick={confirm} loading={busy} disabled={Boolean(blockedReason)}>
+          <Button onClick={confirm} loading={busy} disabled={Boolean(blockedReason) || approvingAll}>
             {request.kind === 'all' ? 'Start all' : verb}
           </Button>
         </DialogFooter>
