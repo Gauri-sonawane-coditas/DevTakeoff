@@ -31,7 +31,11 @@ const (
 	CSRFHeader   = "X-DevTakeoff"
 	maxBodyBytes = 2 << 20
 	// maxUploadBodyBytes bounds a local folder scan (service.UploadMaxBytes of text, JSON-escaped).
-	maxUploadBodyBytes = 14 << 20
+	// Escaping tabs, quotes and newlines makes source code noticeably longer.
+	maxUploadBodyBytes = 56 << 20
+	// uploadReadTimeout replaces the server's ReadTimeout for those requests:
+	// a big folder on a slow connection needs longer than an ordinary request.
+	uploadReadTimeout = 5 * time.Minute
 )
 
 // HeartbeatInterval is how often SSE streams send a comment line.
@@ -413,6 +417,11 @@ func decodeMax(r *http.Request, v any, max int64) error {
 	if err := dec.Decode(v); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil // empty body = zero value
+		}
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return domain.NewError(domain.ErrInvalid, "UPLOAD_TOO_LARGE", "the request is too large",
+				fmt.Sprintf("The limit is %d MB. Send less at once, or choose a smaller folder.", tooBig.Limit>>20))
 		}
 		return domain.NewError(domain.ErrInvalid, "INVALID_JSON", "request body is not valid JSON", "")
 	}

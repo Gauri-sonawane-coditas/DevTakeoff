@@ -22,6 +22,8 @@ func shopFiles() []service.UploadFile {
 		{Path: ".gitignore", Content: ".env\n.env.*\n"},
 		{Path: "node_modules/left-pad/package.json", Content: "{}"},
 		{Path: "docs/logo.png", Content: "not text"},
+		{Path: "docs/swagger.json", Content: "{\"swagger\": \"2.0\"}"},
+		{Path: "docs/api_test.go", Content: "package docs\n"},
 	}
 }
 
@@ -157,7 +159,7 @@ func TestTeamUploadRefusesUnsafeInput(t *testing.T) {
 	}
 	oneMB := strings.Repeat("A=1\n", service.UploadMaxFileBytes/4)
 	var many []service.UploadFile
-	for i := 0; i < 9; i++ { // 9 MB in total is over the limit
+	for i := 0; i <= service.UploadMaxBytes>>20; i++ { // 1 MB more than allowed
 		many = append(many, service.UploadFile{Path: "c" + itoa(int64(i)) + ".env", Content: oneMB})
 	}
 	if st, code := ada.errCode("POST", "/api/projects/upload", service.UploadInput{Folder: "x", Files: many}); st != 400 || code != "UPLOAD_TOO_LARGE" {

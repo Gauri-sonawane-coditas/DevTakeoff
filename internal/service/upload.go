@@ -18,9 +18,9 @@ import (
 
 // Limits for a scan sent from a person's computer.
 const (
-	UploadMaxFiles     = 3000
+	UploadMaxFiles     = 10000
 	UploadMaxFileBytes = configfiles.MaxFileSize // the analyzer ignores bigger config files anyway
-	UploadMaxBytes     = 8 << 20
+	UploadMaxBytes     = 32 << 20
 	uploadMaxPathLen   = 400
 	uploadMaxNameLen   = 100
 )
@@ -46,11 +46,11 @@ func errUploadInvalid(msg, hint string) error {
 }
 
 // wantedUpload reports whether the analyzer reads a file: go.mod and Go
-// source, config files (.env*, YAML, JSON, TOML, docker-compose) and
-// .gitignore (so "this value is committed to git" warnings stay accurate).
+// source (not tests), config files (.env*, YAML, JSON, TOML, docker-compose)
+// and .gitignore (so "this value is committed to git" warnings stay accurate).
 func wantedUpload(p string) bool {
 	base := path.Base(p)
-	return base == "go.mod" || base == ".gitignore" || strings.HasSuffix(base, ".go") || configfiles.Format(p) != ""
+	return base == "go.mod" || base == ".gitignore" || (strings.HasSuffix(base, ".go") && !strings.HasSuffix(base, "_test.go")) || configfiles.Format(p) != ""
 }
 
 // cleanUpload validates the files and keeps those the analyzer reads. Anything
@@ -60,7 +60,7 @@ func (s *Service) cleanUpload(in []UploadFile) (kept []UploadFile, skipped int, 
 		return nil, 0, domain.NewError(domain.ErrInvalid, "UPLOAD_TOO_LARGE", "that folder has too many files", "Choose the project folder itself, not a folder that holds many projects.")
 	}
 	seen := map[string]bool{}
-	total := 0
+	total, count := 0, 0
 	for _, f := range in {
 		if err := checkUploadPath(f.Path); err != nil {
 			return nil, 0, err
@@ -78,11 +78,15 @@ func (s *Service) cleanUpload(in []UploadFile) (kept []UploadFile, skipped int, 
 			continue
 		}
 		total += len(f.Content)
-		if total > UploadMaxBytes || len(kept) >= UploadMaxFiles {
-			return nil, 0, domain.NewError(domain.ErrInvalid, "UPLOAD_TOO_LARGE", "that folder has too much to scan",
-				fmt.Sprintf("DevTakeoff reads up to %d files (%d MB). Choose the project folder itself, or one service of a monorepo.", UploadMaxFiles, UploadMaxBytes>>20))
+		count++
+		if total <= UploadMaxBytes && count <= UploadMaxFiles {
+			kept = append(kept, f)
 		}
-		kept = append(kept, f)
+	}
+	if total > UploadMaxBytes || count > UploadMaxFiles {
+		return nil, 0, domain.NewError(domain.ErrInvalid, "UPLOAD_TOO_LARGE",
+			fmt.Sprintf("that folder has too much to scan: %d files, %.1f MB", count, float64(total)/(1<<20)),
+			fmt.Sprintf("DevTakeoff reads up to %d files and %d MB. Choose a smaller folder inside it.", UploadMaxFiles, UploadMaxBytes>>20))
 	}
 	if len(kept) == 0 {
 		return nil, 0, domain.NewError(domain.ErrUnprocessable, "NOTHING_TO_SCAN", "no project files were found in that folder",
