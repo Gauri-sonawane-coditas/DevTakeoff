@@ -44,6 +44,11 @@ describe('How it works page', () => {
     expect(screen.getByRole('heading', { name: 'What DevTakeoff does' })).toBeInTheDocument();
     expect(screen.getByText(/Later layers win: Shell < Files < Local/)).toBeInTheDocument();
 
+    // Numbered steps, with the start command in its own block.
+    expect(screen.getByText('1. Install DevTakeoff')).toBeInTheDocument();
+    expect(screen.getByText('DEVTAKEOFF_DATA_DIR=~/devtakeoff-demo ~/.local/bin/devtakeoff')).toBeInTheDocument();
+    expect(screen.getByText('5. Stop DevTakeoff')).toBeInTheDocument();
+
     // Windows tab shows the PowerShell one-liner.
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Windows' }));
     expect(await screen.findByText(hostedInfo.install.windowsCommand)).toBeInTheDocument();

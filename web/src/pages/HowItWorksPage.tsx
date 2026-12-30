@@ -40,6 +40,7 @@ import { useApp } from '../state/app';
 export const SECTION_IDS = { what: 'what-it-does', install: 'install', firstRun: 'first-run', storage: 'where-values-are-stored', update: 'update-and-uninstall' } as const;
 
 const REPO_PLACEHOLDER = '<repository URL>';
+const START_COMMAND = 'DEVTAKEOFF_DATA_DIR=~/devtakeoff-demo ~/.local/bin/devtakeoff';
 const NPMRC_LINE = '//npm.therixai.com/:_authToken=<token>';
 
 const OS_LABEL: Record<Download['os'], string> = { linux: 'Linux', darwin: 'macOS', windows: 'Windows' };
@@ -168,6 +169,55 @@ function defaultInstallTab(install: InstallInfo): string {
   return install.unixCommand ? 'unix' : install.windowsCommand ? 'windows' : 'source';
 }
 
+function UnixSteps({ command }: { command: string }) {
+  return (
+    <Stack gap={6}>
+      <Stack gap={2}>
+        <Text as="p" weight="medium">
+          1. Install DevTakeoff
+        </Text>
+        <Text as="p">
+          Open a terminal and run this command. It installs to <InlineCode>~/.local/bin</InlineCode> and needs no sudo.
+        </Text>
+        <CodeBlock copy copyLabel="Copy install command for macOS and Linux">
+          {command}
+        </CodeBlock>
+      </Stack>
+      <Stack gap={2}>
+        <Text as="p" weight="medium">
+          2. Start DevTakeoff
+        </Text>
+        <Text as="p">
+          This keeps its data in <InlineCode>~/devtakeoff-demo</InlineCode>. Use the same command each time to see the same projects. Keep the terminal open while you use DevTakeoff.
+        </Text>
+        <CodeBlock copy copyLabel="Copy start command for macOS and Linux">
+          {START_COMMAND}
+        </CodeBlock>
+      </Stack>
+      <Stack gap={2}>
+        <Text as="p" weight="medium">
+          3. Open the link
+        </Text>
+        <Text as="p">Copy the full link from the terminal into your browser. It signs you in.</Text>
+      </Stack>
+      <Stack gap={2}>
+        <Text as="p" weight="medium">
+          4. Add your project
+        </Text>
+        <Text as="p">Choose your project folder, pick Dev, UAT or QA, review the commands, then start the services.</Text>
+      </Stack>
+      <Stack gap={2}>
+        <Text as="p" weight="medium">
+          5. Stop DevTakeoff
+        </Text>
+        <Text as="p">
+          Press <InlineCode>Ctrl+C</InlineCode> in the terminal when you're done.
+        </Text>
+      </Stack>
+    </Stack>
+  );
+}
+
 function InstallTabs({ install }: { install: InstallInfo }) {
   return (
     <Tabs defaultValue={defaultInstallTab(install)}>
@@ -179,14 +229,7 @@ function InstallTabs({ install }: { install: InstallInfo }) {
         </TabsList>
         {install.unixCommand && (
           <TabsContent value="unix">
-            <Stack gap={2}>
-              <Text as="p">
-                Run this in a terminal. It installs to <InlineCode>~/.local/bin</InlineCode> and needs no sudo.
-              </Text>
-              <CodeBlock copy copyLabel="Copy install command for macOS and Linux">
-                {install.unixCommand}
-              </CodeBlock>
-            </Stack>
+            <UnixSteps command={install.unixCommand} />
           </TabsContent>
         )}
         {install.windowsCommand && (
@@ -364,7 +407,8 @@ function UpdateAndUninstall({ install }: { install: InstallInfo | undefined }) {
               Uninstall
             </Text>
             <Text as="p">
-              Delete the program and the <InlineCode>~/.devtakeoff</InlineCode> folder. This deletes your local values and their key for good. Your project files aren't touched.
+              Delete the program and the <InlineCode>~/.devtakeoff</InlineCode> folder. This deletes your local values and their key for good. Your project files aren't touched. If you started it with
+              another data folder, such as <InlineCode>~/devtakeoff-demo</InlineCode>, delete that folder too.
             </Text>
             <Text as="p" size="sm" tone="muted">
               macOS and Linux

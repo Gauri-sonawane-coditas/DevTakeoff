@@ -72,7 +72,8 @@ export function PageFrame({ title, description, actions, badge, eyebrow, hero, c
           </Stack>
         }
       />
-      <PageHeader title={title} description={description} actions={actions} badge={badge} eyebrow={eyebrow}>
+      {/* glow off: with it, the header gets overflow: hidden, so on long pages the inset's flex column squashes it and cuts off the title. */}
+      <PageHeader glow={false} title={title} description={description} actions={actions} badge={badge} eyebrow={eyebrow}>
         {hero}
       </PageHeader>
       <Page>{children}</Page>
