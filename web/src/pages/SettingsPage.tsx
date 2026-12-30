@@ -42,6 +42,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorAlert } from '../components/Feedback';
 import { shortRepoUrl, SyncDialog } from '../components/RepoSource';
 import { LocalScanDialog } from '../components/LocalScanDialog';
+import { RemoveProjectDialog } from '../components/RemoveProjectDialog';
 
 function SwitchField({ id, title, description, checked, onChange }: { id: string; title: string; description: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -59,7 +60,7 @@ function SwitchField({ id, title, description, checked, onChange }: { id: string
 
 export function SettingsPage() {
   const { projectId, detail, reloadDetail, reloadServices, reloadProfiles, reloadEffective } = useProject();
-  const { info, reloadProjects } = useApp();
+  const { info } = useApp();
   const readOnly = useReadOnlyGuard();
   const toast = useToast();
   const [signingOut, setSigningOut] = useState(false);
@@ -303,24 +304,10 @@ export function SettingsPage() {
         />
       )}
       {removing && !readOnly && (
-        <ConfirmDialog
-          title={`Remove ${detail?.name ?? 'this project'} from DevTakeoff?`}
-          description={
-            team
-              ? upload
-                ? 'DevTakeoff forgets this project and everything it stored for it, and deletes its copy of the code on the server. The folder on your computer is not touched; you can scan it again later.'
-                : 'DevTakeoff forgets this project and everything it stored for it, and deletes the downloaded copy of the code. Your repository is not touched; you can add it again later.'
-              : 'DevTakeoff forgets this project and everything it stored for it. Files on disk stay exactly as they are; you can import the folder again later.'
-          }
-          danger
-          confirmLabel="Remove"
+        <RemoveProjectDialog
+          project={{ id: projectId, name: detail?.name ?? 'this project', upload }}
           onClose={() => setRemoving(false)}
-          onConfirm={async () => {
-            await api.deleteProject(projectId);
-            toast.success('Project removed from DevTakeoff');
-            await reloadProjects();
-            navigate('/');
-          }}
+          onRemoved={() => navigate('/')}
         />
       )}
       <Text size="xs" tone="muted">

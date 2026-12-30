@@ -77,3 +77,9 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* A button inside a Card with href: keeps it above the card's stretched link, which would otherwise take the click. */
+.above-card-link {
+  position: relative;
+  z-index: 1;
+}
